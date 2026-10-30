@@ -529,7 +529,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keydown', ['$event'])
   keyDown(event: KeyboardEvent): void {
-    if (event.altKey || event.metaKey || event.target instanceof HTMLInputElement) return;
+    this.syncModifiers(event);
+    // OS shortcuts (Cmd/Alt/Super combos) often swallow the keyup of keys already held, leaving a control stuck.
+    if (event.altKey || event.metaKey || event.code.startsWith('Meta') || event.code.startsWith('OS')) { this.keys.clear(); return; }
+    if (event.target instanceof HTMLInputElement) return;
     const flightKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'Space', 'KeyB', 'KeyM', 'KeyF', 'KeyG', 'KeyL', 'KeyV', 'KeyP', 'KeyH', 'KeyR', 'KeyT', 'KeyZ', 'BracketLeft', 'BracketRight', 'Backslash', 'Comma', 'Period', 'Tab', 'Escape'];
     if (!flightKeys.includes(event.code)) return;
     event.preventDefault();
@@ -563,8 +566,19 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   @HostListener('window:keyup', ['$event'])
-  keyUp(event: KeyboardEvent): void { this.keys.delete(event.code); }
+  keyUp(event: KeyboardEvent): void {
+    this.syncModifiers(event);
+    // macOS suppresses keyup for other keys while Cmd is held.
+    if (event.code.startsWith('Meta') || event.code.startsWith('OS')) this.keys.clear();
+    else this.keys.delete(event.code);
+  }
+  private syncModifiers(event: KeyboardEvent): void {
+    if (!event.shiftKey) { this.keys.delete('ShiftLeft'); this.keys.delete('ShiftRight'); }
+    if (!event.ctrlKey) { this.keys.delete('ControlLeft'); this.keys.delete('ControlRight'); }
+  }
   @HostListener('window:blur')
+  @HostListener('window:pagehide')
+  @HostListener('window:contextmenu')
   blur(): void { this.releaseControls(); }
   @HostListener('document:visibilitychange')
   visibility(): void { if (document.hidden) this.blur(); }
