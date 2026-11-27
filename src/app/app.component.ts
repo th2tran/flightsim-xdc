@@ -3,7 +3,7 @@ import { DecimalPipe, UpperCasePipe } from '@angular/common';
 import { Aircraft, clamp, Scenario, STEP, terrainHeight } from './sim/flight';
 import { compressionBlocker, TIME_SCALES } from './sim/time-compression';
 import { VERSION } from '../../version.js';
-import { Combat } from './sim/combat';
+import { Combat, InterceptDifficulty } from './sim/combat';
 import { CAMPAIGN_BOGEYS, CAMPAIGN_ORIGIN, campaignBogeyCount, CampaignMode, CampaignSession, connectWebxdc, PeerInfo, slotOffset } from './sim/network';
 import { FlightRenderer, ScreenTarget } from './sim/renderer';
 import { FlightMusic } from './sim/music';
@@ -32,9 +32,11 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   help = false;
   paused = false;
   started = false;
+  welcomingBack = false;
   error = '';
   scenario: Scenario = 'intercept';
   activeScenario: Scenario = 'intercept';
+  interceptDifficulty: InterceptDifficulty = 'medium';
   runwayStart = false;
   campaignBogeys = 3;
   private mode: CampaignMode = 'cooperative';
@@ -90,6 +92,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   get timeScale(): number { return TIME_SCALES[this.timeScaleIndex]; }
   private lastUi = 0;
   private lastCombatExplosionId = 0;
+  private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly missileRadarHistory = new Map<number, Vector3[]>();
   private keys = new Set<string>();
   private stickPointer: number | null = null;
@@ -223,6 +226,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   private beginSortie(session: CampaignSession | null): void {
+    if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
+    this.welcomeTimer = null;
+    this.welcomingBack = false;
     this.sound.stopCrash();
     this.releaseControls();
     this.aircraft.airframe = this.selectedAirframe;
@@ -237,7 +243,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.combat.reset(this.scenario, this.aircraft, session ? {
       bogeys: session.bogeys, origin: CAMPAIGN_ORIGIN,
       network: { authority: session.host === this.network.self.addr, competitive: session.mode === 'competitive' },
-    } : undefined);
+    } : undefined, this.interceptDifficulty);
     if (this.activeScenario === 'training') this.combat.messageUntil = 0;
     this.started = true;
     this.menu = this.help = this.paused = false;
@@ -402,6 +408,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         if (this.combat.rounds < roundsBefore) this.sound.playGun();
         if (this.activeScenario === 'training') this.instructor.update(this.aircraft, this.autopilot, STEP, this.combat);
         this.accumulator -= STEP;
+        if (this.completeLanding()) { this.accumulator = 0; break; }
         if (this.timeScaleIndex) {
           const blocker = compressionBlocker(this.aircraft, this.autopilot, this.combat);
           if (blocker) {
@@ -421,6 +428,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (this.aircraft.phase === 'crashed' && dt > 0) this.combat.step(dt, this.aircraft);
     this.updateNetworkStatus();
     this.network.tick(timestamp / 1000, this.aircraft, this.combat);
+    this.completeLanding();
     this.sound.setPlaying(this.running);
     this.sound.update(this.aircraft, this.combat.incoming);
     if (this.graphics && !this.error) {
@@ -435,6 +443,25 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     }
     this.animation = requestAnimationFrame(this.frame);
   };
+
+  private completeLanding(): boolean {
+    if (!this.running || this.aircraft.phase !== 'landed'
+      || !(this.activeScenario === 'training' ? this.instructor.graduated : this.combat.complete)) return false;
+    this.persistResult();
+    this.releaseControls();
+    this.autopilot.disengage();
+    this.network.leave();
+    this.started = false;
+    this.welcomingBack = true;
+    this.changes.detectChanges();
+    this.welcomeTimer = setTimeout(() => {
+      this.welcomeTimer = null;
+      this.welcomingBack = false;
+      this.openMenu();
+      this.changes.detectChanges();
+    }, 5000);
+    return true;
+  }
 
   private updateNetworkStatus(): void {
     const inCampaign = this.started && this.activeScenario === 'network' && !!this.network.session;
@@ -639,5 +666,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.aircraft.controls.pitch = this.aircraft.controls.roll = this.aircraft.controls.yaw = 0;
     this.aircraft.controls.brake = this.combat.firing = false;
   }
-  ngOnDestroy(): void { this.network.dispose(); cancelAnimationFrame(this.animation); this.graphics?.dispose(); this.music.dispose(); this.sound.dispose(); }
+  ngOnDestroy(): void {
+    if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
+    this.network.dispose(); cancelAnimationFrame(this.animation); this.graphics?.dispose(); this.music.dispose(); this.sound.dispose();
+  }
 }

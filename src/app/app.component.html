@@ -153,10 +153,10 @@
   </aside>
 
   <div class="notification" [class.show]="!!notification && started && !menu && !help" role="status"><span>{{ activeScenario === 'training' && combat.time >= combat.messageUntil ? 'FLIGHT SCHOOL / INSTRUCTOR' : 'COMMS' }}</span>{{ notification }}</div>
-  @if (combat.complete && !menu && !help && aircraft.phase !== 'crashed') {
+  @if (combat.complete && !welcomingBack && !menu && !help && aircraft.phase !== 'crashed') {
     <div class="mission-success">OBJECTIVE COMPLETE. RETURN TO BASE!<span>+{{ score }} PTS · RTB {{ baseBearing }}° / {{ baseDistance }} KM</span></div>
   }
-  @if (aircraft.phase === 'landed' && !menu && !help) {
+  @if (aircraft.phase === 'landed' && !welcomingBack && !menu && !help) {
     <div class="landing-report">TOUCHDOWN {{ aircraft.touchdownRate | number:'1.1-1' }} M/S · HOLD BRAKE TO STOP</div>
   }
 
@@ -176,6 +176,9 @@
   </footer>
   <div class="keyboard-hint"><span><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> FLY</span><span><kbd>Q E</kbd> RUDDER</span><span><kbd>[ ]</kbd> PATH TRIM</span><span><kbd>SHIFT / CTRL</kbd> THROTTLE</span><span><kbd>TAB</kbd> TARGET</span><button (click)="touch = !touch">{{ touch ? 'HIDE' : 'SHOW' }} TOUCH CONTROLS</button></div>
 
+  @if (welcomingBack) {
+    <div class="welcome-back" role="status">Congratulations and welcome back!</div>
+  }
   @if (menu || help || paused || error || aircraft.phase === 'crashed') {
     <div class="modal-backdrop">
       @if (error) {
@@ -210,6 +213,19 @@
             <button class="scenario-card" [class.chosen]="scenario === 'furball'" (click)="scenario = 'furball'"><span class="card-number">03 <small>HIGH THREAT</small></span><span class="card-symbol">⋔</span><strong>Overwhelming odds</strong><p>Five agile adversaries. Watch your six. Stay alive.</p><span class="card-footer">5 HOSTILES <b>DOGFIGHT ↗</b></span></button>
             <button class="scenario-card" [class.chosen]="scenario === 'network'" (click)="scenario = 'network'"><span class="card-number">04 <small>MULTIPLAYER</small></span><span class="card-symbol">⇆</span><strong>Network campaign</strong><p>Fly with everyone in this chat. Team up or fight it out.</p><span class="card-footer">{{ peerList.length }} CONNECTED <b>LIVE ↗</b></span></button>
           </div>
+          @if (scenario === 'intercept') {
+            <section class="difficulty-panel" aria-label="Coastal intercept difficulty">
+              <div class="segmented" role="group" aria-label="Difficulty level"><span>DIFFICULTY LEVEL</span>
+                <button [class.chosen]="interceptDifficulty === 'easy'" [attr.aria-pressed]="interceptDifficulty === 'easy'" (click)="interceptDifficulty = 'easy'">EASY</button>
+                <button [class.chosen]="interceptDifficulty === 'medium'" [attr.aria-pressed]="interceptDifficulty === 'medium'" (click)="interceptDifficulty = 'medium'">MEDIUM</button>
+                <button [class.chosen]="interceptDifficulty === 'hard'" [attr.aria-pressed]="interceptDifficulty === 'hard'" (click)="interceptDifficulty = 'hard'">HARD</button>
+              </div>
+              <p class="network-rules">{{ interceptDifficulty === 'easy'
+                ? 'Slow bogeys with sluggish turns and delayed, infrequent attacks.'
+                : interceptDifficulty === 'medium' ? 'Standard bogey speed and deliberate missile attacks.'
+                : 'Faster, more agile bogeys with quicker, more frequent attacks.' }}</p>
+            </section>
+          }
           @if (scenario === 'network') {
             <section class="network-panel" aria-label="Network campaign">
               <div class="network-options">

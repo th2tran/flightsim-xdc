@@ -55,6 +55,15 @@ export type CombatEvent =
   | { type: 'damage'; target: number; amount: number; missile: boolean }
   | { type: 'fire'; at: string; position: Vector3; velocity: Vector3; damage: number };
 export interface CampaignSetup { bogeys: number; origin: Vector3; network: CombatNetwork }
+export type InterceptDifficulty = 'easy' | 'medium' | 'hard';
+
+const INTERCEPT_DIFFICULTIES: Record<InterceptDifficulty, {
+  speed: number; turnRate: number; initialCooldown: number; cooldownSpacing: number; attackCooldown: number;
+}> = {
+  easy: { speed: 45, turnRate: 0.08, initialCooldown: 60, cooldownSpacing: 15, attackCooldown: 60 },
+  medium: { speed: 145, turnRate: 0.45, initialCooldown: 12, cooldownSpacing: 5, attackCooldown: 28 },
+  hard: { speed: 190, turnRate: 0.75, initialCooldown: 5, cooldownSpacing: 2, attackCooldown: 14 },
+};
 
 export const PVP_MISSILE_DAMAGE = 50;
 export const PVP_GUN_DAMAGE = 8;
@@ -107,9 +116,11 @@ export class Combat {
   private flareCooldown = 0;
   private missileCooldown = 0;
   private scenario: Scenario = 'training';
+  private interceptDifficulty: InterceptDifficulty = 'medium';
 
-  reset(scenario: Scenario, aircraft: Aircraft, campaign?: CampaignSetup): void {
+  reset(scenario: Scenario, aircraft: Aircraft, campaign?: CampaignSetup, difficulty: InterceptDifficulty = 'medium'): void {
     this.scenario = scenario;
+    this.interceptDifficulty = difficulty;
     this.network = scenario === 'network' && campaign ? { ...campaign.network } : null;
     this.events = [];
     this.lastAttacker = '';
@@ -139,7 +150,12 @@ export class Combat {
         continue;
       }
       const position = aircraft.position.clone().add(new Vector3((i - (count - 1) / 2) * 650, 200 + i * 120, -2600 - i * 480));
-      this.bogeys.push({ id: this.nextId++, position, forward, velocity: forward.clone().multiplyScalar(145), health: 100, cooldown: 12 + i * 5 });
+      const settings = INTERCEPT_DIFFICULTIES[this.interceptDifficulty];
+      this.bogeys.push({
+        id: this.nextId++, position, forward,
+        velocity: forward.clone().multiplyScalar(scenario === 'intercept' ? settings.speed : 145),
+        health: 100, cooldown: scenario === 'intercept' ? settings.initialCooldown + i * settings.cooldownSpacing : 12 + i * 5,
+      });
     }
     this.startingBogeys = count;
     this.nextId = Math.max(this.nextId, count + 1);
@@ -155,7 +171,10 @@ export class Combat {
   get peers(): Bogey[] { return this.bogeys.filter(b => b.peer); }
   /** Other players may only be targeted in competitive network campaigns. */
   targetable(bogey: Bogey): boolean { return bogey.health > 0 && (!bogey.peer || !!this.network?.competitive); }
-  private get bogeySpeed(): number { return this.scenario === 'furball' ? 180 : this.scenario === 'network' ? 160 : 145; }
+  private get bogeySpeed(): number {
+    return this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].speed
+      : this.scenario === 'furball' ? 180 : this.scenario === 'network' ? 160 : 145;
+  }
   get incoming(): number { return this.projectiles.filter(p => p.kind === 'hostile' && !p.decoyed).length; }
   get complete(): boolean {
     if (this.victory) return true;
@@ -424,14 +443,16 @@ export class Combat {
         pursuit.x += Math.sin(this.time * 0.22 + bogey.id) * 0.30;
         pursuit.y += clamp((1200 - bogey.position.y) / 3000, -0.2, 0.2);
       }
-      bogey.forward.lerp(pursuit.normalize(), dt * 0.45).normalize();
+      const turnRate = this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].turnRate : 0.45;
+      bogey.forward.lerp(pursuit.normalize(), dt * turnRate).normalize();
       bogey.velocity.copy(bogey.forward).multiplyScalar(this.bogeySpeed);
       bogey.position.addScaledVector(bogey.velocity, dt);
       const floor = terrainHeight(bogey.position.x, bogey.position.z) + 200;
       if (bogey.position.y < floor) { bogey.position.y = floor; bogey.forward.y = Math.abs(bogey.forward.y) + 0.2; bogey.forward.normalize(); }
       bogey.cooldown -= dt;
       if (bogey.cooldown <= 0 && range < 4500 && range > 500 && bogey.forward.dot(toPlayer) > 0.65) {
-        bogey.cooldown = this.scenario === 'furball' ? 17 : this.scenario === 'network' ? 24 : 28;
+        bogey.cooldown = this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].attackCooldown
+          : this.scenario === 'furball' ? 17 : this.scenario === 'network' ? 24 : 28;
         const velocity = bogey.velocity.clone().addScaledVector(bogey.forward, 160);
         if (quarry?.peer) this.events.push({ type: 'fire', at: quarry.peer, position: bogey.position.clone(), velocity, damage: HOSTILE_MISSILE_DAMAGE });
         else {

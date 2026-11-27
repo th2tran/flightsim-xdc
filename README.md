@@ -69,7 +69,7 @@ Corrective instructions interrupt lessons for stalls, low descending flight, ste
 - **Flight school:** no hostile fighters; 12 guided steps covering flight, landing, departure and combat drills against training drones.
   ![Flight school](screenshots/flight-school.png)
 
-- **Coastal intercept:** three armed bogeys, deliberate missile cadence.
+- **Coastal intercept:** three armed bogeys. Choose **Easy** for slow, sluggish targets with delayed and infrequent attacks, **Medium** for the standard speed and missile cadence, or **Hard** for faster turns and more frequent attacks. Medium is the default.
 - **Overwhelming odds:** five faster bogeys with more frequent missile attacks.
   ![Combat mode - overwhelming odds](screenshots/overwhelming-odds.png)
 
@@ -80,6 +80,8 @@ Corrective instructions interrupt lessons for stalls, low descending flight, ste
   Each client is authoritative for its own jet: player missiles are flown on the victim's client (so flares work) and cannon hits are reported by the shooter. The alive pilot with the lowest address simulates the computer bogeys and hands them over if they leave or are shot down. Network campaigns run in real time: pausing does not stop the shared world, and autopilot time compression is disabled (the control shows "REAL TIME · NETWORK CAMPAIGN"). Pilots who are shot down return to mission select and can join the next launch.
 
 Every single-player sortie can begin airborne or on runway 36. Loadout and airborne start vary by aircraft and are shown in the briefing: F/A-27 6 IR missiles · 640 rounds · 24 flares (3,600 ft · 320 kt); F-14 6 · 675 · 30 (4,900 ft · 350 kt); F-15E 8 · 510 · 30 (3,900 ft · 340 kt); F-22 8 · 480 · 24 (4,900 ft · 360 kt); YF-23 6 · 480 · 24 (4,600 ft · 360 kt). Acquisition requires the target within 9 degrees and 6.5 km for 1.8 seconds. Missiles have finite turn rate and fuel/time limits; cannon rounds use swept collision tests. Enemy missiles can be decoyed by flares within 1.6 km; separation and evasive maneuvering still matter. Neutralize every bogey, then return to the airbase. Kills score 1,000 points; a runway landing scores 500.
+
+Landing after completing a mission (or graduating Flight School) ends the local sortie: a welcome message appears for five seconds before returning to mission select. In a network campaign, the pilot leaves the shared campaign at touchdown.
 
 ## Simulation and rendering
 

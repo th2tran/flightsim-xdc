@@ -398,7 +398,7 @@ $accent: #edb272;
 .scenario-grid { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 800px) { .scenario-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px) { .scenario-grid { grid-template-columns: 1fr; } }
-.network-panel {
+.network-panel, .difficulty-panel {
   margin-top: 12px;
   padding: 14px;
   border: 1px solid var(--line);
@@ -408,6 +408,21 @@ $accent: #edb272;
   gap: 10px;
 }
 .network-options { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.welcome-back {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #030e1880;
+  color: #e6fbe8;
+  font: 500 clamp(20px, 3vw, 36px) sans-serif;
+  text-align: center;
+  text-shadow: 0 2px 12px #000;
+}
+.difficulty-panel .segmented { flex-wrap: wrap; }
 .segmented {
   display: flex;
   align-items: center;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Aircraft, STEP } from './flight';
-import { Combat, segmentDistance } from './combat';
+import { Combat, InterceptDifficulty, segmentDistance } from './combat';
 
 function advance(combat: Combat, plane: Aircraft, seconds: number): void {
   for (let i = 0; i < seconds / STEP; i++) combat.step(STEP, plane);
@@ -15,6 +15,59 @@ function fixture(): { plane: Aircraft; combat: Combat } {
 }
 
 describe('combat scenarios', () => {
+  it('applies coastal difficulty to speed, turns and initial and repeat attack delays', () => {
+    const profiles: { difficulty: InterceptDifficulty; speed: number; initial: number; spacing: number; repeat: number }[] = [
+      { difficulty: 'easy', speed: 45, initial: 60, spacing: 15, repeat: 60 },
+      { difficulty: 'medium', speed: 145, initial: 12, spacing: 5, repeat: 28 },
+      { difficulty: 'hard', speed: 190, initial: 5, spacing: 2, repeat: 14 },
+    ];
+    const turnAmounts: number[] = [];
+    for (const profile of profiles) {
+      const { plane, combat } = fixture();
+      combat.reset('intercept', plane, undefined, profile.difficulty);
+      expect(combat.bogeys.map(b => b.velocity.length())).toEqual([profile.speed, profile.speed, profile.speed]);
+      expect(combat.bogeys.map(b => b.cooldown)).toEqual([
+        profile.initial, profile.initial + profile.spacing, profile.initial + 2 * profile.spacing,
+      ]);
+
+      const bogey = combat.bogeys[0];
+      combat.bogeys.slice(1).forEach(b => { b.health = 0; });
+      bogey.position.copy(plane.position).add(new Vector3(2000, 0, 0));
+      bogey.forward.set(0, 0, 1);
+      advance(combat, plane, 1);
+      expect(bogey.velocity.length()).toBeCloseTo(profile.speed);
+      expect(bogey.cooldown).toBeCloseTo(profile.initial - 1);
+      turnAmounts.push(-bogey.forward.x);
+      expect(combat.incoming).toBe(0);
+
+      bogey.position.copy(plane.position).add(new Vector3(0, 0, -2000));
+      bogey.forward.set(0, 0, 1);
+      bogey.cooldown = 0;
+      combat.step(STEP, plane);
+      expect(combat.incoming).toBe(1);
+      expect(bogey.cooldown).toBe(profile.repeat);
+    }
+    expect(turnAmounts[0]).toBeLessThan(turnAmounts[1]);
+    expect(turnAmounts[1]).toBeLessThan(turnAmounts[2]);
+  });
+
+  it('defaults to medium and does not apply intercept difficulty to other sorties', () => {
+    const { plane, combat } = fixture();
+    combat.reset('intercept', plane, undefined, 'easy');
+    combat.reset('intercept', plane);
+    expect(combat.bogeys[0].velocity.length()).toBe(145);
+    expect(combat.bogeys[0].cooldown).toBe(12);
+    combat.reset('furball', plane, undefined, 'easy');
+    expect(combat.bogeys[0].velocity.length()).toBe(145);
+    combat.step(STEP, plane);
+    expect(combat.bogeys[0].velocity.length()).toBeCloseTo(180);
+    combat.reset('network', plane, {
+      bogeys: 1, origin: plane.position, network: { authority: true, competitive: false },
+    }, 'easy');
+    expect(combat.bogeys[0].velocity.length()).toBe(160);
+    expect(combat.bogeys[0].cooldown).toBe(14);
+  });
+
   it('populates each scenario and resets stores', () => {
     const { plane, combat } = fixture();
     expect(combat.alive.length).toBe(3);

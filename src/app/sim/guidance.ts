@@ -127,7 +127,7 @@ function flightGuidance(aircraft: Aircraft, autopilot: Autopilot, touch: boolean
     `STEP 11/12 - Missile: a new drone is 3.5 km ahead. Acquire LOCK, then ${touch ? 'tap FOX TWO' : 'press M'} to fire a missile.`,
     `STEP 12/12 - Defend: when MSL INBOUND appears, ${touch ? 'tap FLARES' : 'press F'} to release flares and break turn hard. Defeat one missile.`,
   ];
-  if (step >= LESSON_COUNT) return 'FLIGHT SCHOOL COMPLETE - Cadet graduated. Free flight: practice any maneuver, land, or open the briefing for a combat sortie.';
+  if (step >= LESSON_COUNT) return 'FLIGHT SCHOOL COMPLETE - Cadet graduated. Practice any maneuver or land to return to mission select.';
   return lessons[Math.min(step, lessons.length - 1)];
 }
 
