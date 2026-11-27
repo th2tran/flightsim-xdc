@@ -17,6 +17,10 @@ import { AIRFRAMES, metresToFeet, msToKnots } from './sim/airframes';
 import { AircraftPreviewComponent } from './aircraft-preview.component';
 import { Vector3 } from 'three';
 
+function isStatCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -67,6 +71,16 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   stickX = 0;
   stickY = 0;
   best = 0;
+  confirmClearPilotRecord = false;
+  private bestScoreBaseline = 0;
+  pilotStats = { lessons: 0, graduations: 0, missions: 0, kills: 0, shotDown: 0 };
+  pilotStatsError = '';
+  private statsWritable = true;
+  private recordedLessons = 0;
+  private recordedKills = 0;
+  private recordedGraduation = false;
+  private recordedMission = false;
+  private recordedShotDown = false;
   readonly autopilot = new Autopilot();
   private readonly instructor = new FlightInstructor();
   autopilotPanel = false;
@@ -125,6 +139,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     }
     this.combat.reset('intercept', this.aircraft);
     this.restoreAudioSettings();
+    this.restorePilotStats();
     try {
       const saved = Number(localStorage.getItem('machstrike-best') ?? localStorage.getItem('afterburner-best') ?? 0);
       this.best = Number.isFinite(saved) && saved >= 0 ? saved : 0;
@@ -226,6 +241,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   private beginSortie(session: CampaignSession | null): void {
+    this.recordPilotStats();
     if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
     this.welcomeTimer = null;
     this.welcomingBack = false;
@@ -244,6 +260,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       bogeys: session.bogeys, origin: CAMPAIGN_ORIGIN,
       network: { authority: session.host === this.network.self.addr, competitive: session.mode === 'competitive' },
     } : undefined, this.interceptDifficulty);
+    this.recordedLessons = this.recordedKills = 0;
+    this.recordedGraduation = this.recordedMission = this.recordedShotDown = false;
+    this.bestScoreBaseline = 0;
+    this.confirmClearPilotRecord = false;
     if (this.activeScenario === 'training') this.combat.messageUntil = 0;
     this.started = true;
     this.menu = this.help = this.paused = false;
@@ -303,6 +323,82 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     } catch (error: unknown) {
       console.warn('Unable to save audio settings', error);
       this.audioSettingsError = 'Volume settings could not be saved in this host. Current volumes still apply.';
+    }
+  }
+
+  private restorePilotStats(): void {
+    try {
+      const saved = localStorage.getItem('machstrike-pilot-stats');
+      if (saved === null) return;
+      const stats: unknown = JSON.parse(saved);
+      if (typeof stats !== 'object' || stats === null
+        || !('lessons' in stats) || !('graduations' in stats) || !('missions' in stats)
+        || !('kills' in stats) || !('shotDown' in stats)
+        || !isStatCount(stats.lessons) || !isStatCount(stats.graduations) || !isStatCount(stats.missions)
+        || !isStatCount(stats.kills) || !isStatCount(stats.shotDown)) {
+        throw new Error('Invalid saved pilot statistics');
+      }
+      this.pilotStats = {
+        lessons: stats.lessons, graduations: stats.graduations,
+        missions: stats.missions, kills: stats.kills, shotDown: stats.shotDown,
+      };
+    } catch (error: unknown) {
+      console.warn('Unable to restore pilot statistics', error);
+      this.statsWritable = false;
+      this.pilotStatsError = 'Pilot records could not be restored; changes will not be saved in this session.';
+    }
+  }
+
+  clearPilotRecord(): void {
+    try {
+      localStorage.setItem('machstrike-best', '0');
+      this.best = 0;
+      this.bestScoreBaseline = this.started ? this.score : 0;
+      const empty = { lessons: 0, graduations: 0, missions: 0, kills: 0, shotDown: 0 };
+      localStorage.setItem('machstrike-pilot-stats', JSON.stringify(empty));
+      this.pilotStats = empty;
+      this.statsWritable = true;
+      this.recordedLessons = this.activeScenario === 'training' && this.started ? this.instructor.lesson : 0;
+      this.recordedKills = this.started ? this.combat.kills : 0;
+      this.recordedGraduation = this.started && this.activeScenario === 'training' && this.instructor.graduated;
+      this.recordedMission = this.started && this.activeScenario !== 'training'
+        && this.aircraft.phase !== 'crashed' && this.combat.complete;
+      this.recordedShotDown = this.started && this.combat.shotDown;
+      this.confirmClearPilotRecord = false;
+      this.pilotStatsError = '';
+    } catch (error: unknown) {
+      console.warn('Unable to clear pilot record', error);
+      this.pilotStatsError = 'Pilot record could not be fully cleared in this host. Please try again.';
+    }
+  }
+
+  private recordPilotStats(): void {
+    if (!this.started) return;
+    const lessons = this.activeScenario === 'training' ? this.instructor.lesson : 0;
+    const newLessons = Math.max(0, lessons - this.recordedLessons);
+    const newKills = Math.max(0, this.combat.kills - this.recordedKills);
+    const graduated = this.activeScenario === 'training' && this.instructor.graduated && !this.recordedGraduation;
+    const completed = this.activeScenario !== 'training' && this.aircraft.phase !== 'crashed'
+      && this.combat.complete && !this.recordedMission;
+    const shotDown = this.combat.shotDown && !this.recordedShotDown;
+    this.recordedLessons = lessons;
+    this.recordedKills = this.combat.kills;
+    this.recordedGraduation ||= graduated;
+    this.recordedMission ||= completed;
+    this.recordedShotDown ||= shotDown;
+    if (!newLessons && !newKills && !graduated && !completed && !shotDown) return;
+    this.pilotStats.lessons += newLessons;
+    this.pilotStats.graduations += Number(graduated);
+    this.pilotStats.missions += Number(completed);
+    this.pilotStats.kills += newKills;
+    this.pilotStats.shotDown += Number(shotDown);
+    if (!this.statsWritable) return;
+    try {
+      localStorage.setItem('machstrike-pilot-stats', JSON.stringify(this.pilotStats));
+      this.pilotStatsError = '';
+    } catch (error: unknown) {
+      console.warn('Unable to save pilot statistics', error);
+      this.pilotStatsError = 'Pilot records could not be saved in this host. Current totals remain in memory.';
     }
   }
   engageAutopilot(recovery = false): void {
@@ -407,6 +503,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         }
         if (this.combat.rounds < roundsBefore) this.sound.playGun();
         if (this.activeScenario === 'training') this.instructor.update(this.aircraft, this.autopilot, STEP, this.combat);
+        this.recordPilotStats();
         this.accumulator -= STEP;
         if (this.completeLanding()) { this.accumulator = 0; break; }
         if (this.timeScaleIndex) {
@@ -428,6 +525,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (this.aircraft.phase === 'crashed' && dt > 0) this.combat.step(dt, this.aircraft);
     this.updateNetworkStatus();
     this.network.tick(timestamp / 1000, this.aircraft, this.combat);
+    this.recordPilotStats();
     this.completeLanding();
     this.sound.setPlaying(this.running);
     this.sound.update(this.aircraft, this.combat.incoming);
@@ -545,8 +643,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   private persistResult(): void {
     if (!this.started || (!this.combat.complete && this.aircraft.phase !== 'crashed' && this.aircraft.phase !== 'landed')) return;
-    if (this.score <= this.best) return;
-    this.best = this.score;
+    const recordScore = Math.max(0, this.score - this.bestScoreBaseline);
+    if (recordScore <= this.best) return;
+    this.best = recordScore;
     try { localStorage.setItem('machstrike-best', String(this.best)); }
     catch (error: unknown) {
       console.warn('Unable to save flight record', error);

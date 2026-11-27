@@ -256,7 +256,28 @@
             </section>
           }
           <div class="sortie-options">@if (scenario === 'network') { <span class="formation-start">Formation start<small>Airborne · {{ startAltitudeFeet | number }} ft · {{ startSpeedKnots }} kt</small></span> } @else { <label><input type="checkbox" [checked]="runwayStart" (change)="runwayStart = !runwayStart"><span>Start on runway<small>{{ runwayStart ? 'Cold roll · gear and flaps down' : 'Airborne · ' + (startAltitudeFeet | number) + ' ft · ' + startSpeedKnots + ' kt' }}</small></span></label> }<span class="loadout">LOADOUT <b>{{ selectedAirframe.loadout.missiles }} × IR MSL</b><b>{{ selectedAirframe.loadout.rounds }} × 20 MM</b><b>{{ selectedAirframe.loadout.flares }} × FLARE</b></span></div>
-          <div class="briefing-footer"><button class="text-button" (click)="showHelp()">FLIGHT MANUAL <span>↗</span></button><span class="best-score">PERSONAL BEST <b>{{ best | number }}</b></span><div class="launch-actions">@if (started) { <button (click)="resume()">RESUME</button> }<button class="primary-button" (click)="start()" [disabled]="scenario === 'network' && !network.available">{{ scenario === 'network' ? 'LAUNCH CAMPAIGN' : 'LAUNCH SORTIE' }} <span>→</span></button></div></div>
+          <section class="pilot-record" aria-label="Pilot career statistics">
+            <div class="section-label"><span>PILOT RECORD · LOCAL</span><span>CAREER TOTALS</span></div>
+            <div class="pilot-record-grid">
+              <div><strong>{{ pilotStats.lessons | number }}</strong><span>LESSONS</span></div>
+              <div><strong>{{ pilotStats.graduations | number }}</strong><span>GRADUATIONS</span></div>
+              <div><strong>{{ pilotStats.missions | number }}</strong><span>MISSIONS</span></div>
+              <div><strong>{{ pilotStats.kills | number }}</strong><span>KILLS</span></div>
+              <div><strong>{{ pilotStats.shotDown | number }}</strong><span>SHOT DOWN</span></div>
+              <div title="Highest sortie score: 1,000 points per kill, plus 500 for landing"><strong>{{ best | number }}</strong><span>PERSONAL BEST</span></div>
+            </div>
+            @if (confirmClearPilotRecord) {
+              <div class="pilot-record-actions" role="group" aria-label="Confirm clearing pilot record">
+                <span>Clear all career totals and personal best? This cannot be undone.</span>
+                <button type="button" (click)="clearPilotRecord()">CONFIRM CLEAR</button>
+                <button type="button" (click)="confirmClearPilotRecord = false">CANCEL</button>
+              </div>
+            } @else {
+              <div class="pilot-record-actions"><button type="button" (click)="confirmClearPilotRecord = true">CLEAR PILOT RECORD</button></div>
+            }
+            @if (pilotStatsError) { <p role="status" class="danger-text">{{ pilotStatsError }}</p> }
+          </section>
+          <div class="briefing-footer"><button class="text-button" (click)="showHelp()">FLIGHT MANUAL <span>↗</span></button><div class="launch-actions">@if (started) { <button (click)="resume()">RESUME</button> }<button class="primary-button" (click)="start()" [disabled]="scenario === 'network' && !network.available">{{ scenario === 'network' ? 'LAUNCH CAMPAIGN' : 'LAUNCH SORTIE' }} <span>→</span></button></div></div>
           <p class="briefing-note">PROCEDURAL WORLD · SIX DEGREES OF FREEDOM · DESKTOP + TOUCH</p>
         </section>
       } @else if (aircraft.phase === 'crashed') {

@@ -109,6 +109,7 @@ export class Combat {
   lastAttacker = '';
   lastAttackMissile = false;
   victory = false;
+  shotDown = false;
   /** Computer bogeys the sortie started with; zero-bogey network campaigns cannot be won by clearing the airspace. */
   startingBogeys = 0;
   private nextId = 1;
@@ -126,6 +127,7 @@ export class Combat {
     this.lastAttacker = '';
     this.lastAttackMissile = false;
     this.victory = false;
+    this.shotDown = false;
     this.bogeys = [];
     this.projectiles = [];
     this.explosions = [];
@@ -260,7 +262,10 @@ export class Combat {
     this.lastAttacker = by;
     this.lastAttackMissile = false;
     this.notify(`Taking fire from ${byName}!`, 3);
-    if (aircraft.health <= 0) aircraft.crash(`Shot down by ${byName}`);
+    if (aircraft.health <= 0) {
+      this.shotDown = true;
+      aircraft.crash(`Shot down by ${byName}`);
+    }
   }
 
   /** Applies damage reported by another client to a computer bogey. Returns true when it destroys it. */
@@ -510,6 +515,7 @@ export class Combat {
         this.notify('Impact! Airframe damaged.', 4);
         if (aircraft.health <= 0) {
           const shooter = projectile.owner ? this.bogeys.find(b => b.peer === projectile.owner)?.name : undefined;
+          this.shotDown = true;
           aircraft.crash(shooter ? `Shot down by ${shooter}` : 'Shot down by a hostile missile');
         }
       }

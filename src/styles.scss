@@ -304,6 +304,20 @@ $accent: #edb272;
 }
 .aircraft-description { font-size: 11px; line-height: 1.5; color: var(--muted); margin-bottom: 18px; }
 .briefing-title app-aircraft-preview.briefing-jet { transform: none; flex-shrink: 0; }
+.pilot-record { margin: 0 0 20px; }
+.pilot-record-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.pilot-record-grid div { border: 1px solid var(--line); border-radius: 3px; padding: 9px; min-width: 0; }
+.pilot-record-grid strong { display: block; color: var(--accent); font: 16px monospace; overflow-wrap: anywhere; }
+.pilot-record-grid span { display: block; color: var(--muted); font: 7px monospace; margin-top: 5px; overflow-wrap: anywhere; }
+.pilot-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pilot-record-actions span { color: #d7b6a3; font: 10px monospace; line-height: 1.5; }
+.pilot-record-actions button { padding: 7px 9px; font: 9px monospace; }
+@media (max-width: 600px) {
+  .pilot-record-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .pilot-record-grid div { padding: 6px 4px; }
+  .pilot-record-grid strong { font-size: 13px; }
+  .pilot-record-grid span { font-size: 6px; }
+}
 .radar-range { background: none; border: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; pointer-events: auto; }
 .radar-range kbd { font-size: .85em; opacity: .7; margin-left: 2px; }
 .radar-scope { cursor: pointer; pointer-events: auto; }
