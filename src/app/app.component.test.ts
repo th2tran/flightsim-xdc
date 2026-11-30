@@ -18,6 +18,131 @@ describe('completed sortie landing', () => {
     app.combat.reset('intercept', app.aircraft);
   });
 
+  describe('keyboard direction recovery', () => {
+    function key(code: string, repeat = false): KeyboardEvent {
+      return {
+        code, repeat, target: null, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        preventDefault: vi.fn(),
+      } as unknown as KeyboardEvent;
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal('HTMLInputElement', class {});
+      vi.stubGlobal('HTMLTextAreaElement', class {});
+    });
+
+    it.each([
+      ['ArrowUp', 'ArrowDown', 'stickKnobY', 1],
+      ['ArrowDown', 'ArrowUp', 'stickKnobY', -1],
+      ['ArrowLeft', 'ArrowRight', 'stickKnobX', 1],
+      ['ArrowRight', 'ArrowLeft', 'stickKnobX', -1],
+      ['KeyW', 'ArrowDown', 'stickKnobY', 1],
+      ['ArrowDown', 'KeyW', 'stickKnobY', -1],
+      ['KeyA', 'KeyD', 'stickKnobX', 1],
+      ['KeyD', 'ArrowLeft', 'stickKnobX', -1],
+    ] as const)('recovers from a dropped %s release with %s', (previous, next, axis, expected) => {
+      app.keyDown(key(previous));
+      app.keyDown(key(next));
+      expect(app[axis]).toBe(expected);
+      app.keyDown(key(previous, true));
+      expect(app[axis]).toBe(expected);
+      app.keyUp(key(next));
+      app.keyDown(key(previous, true));
+      expect(app[axis]).toBe(0);
+      app.keyUp(key(previous));
+      app.keyDown(key(previous));
+      expect(app[axis]).toBe(-expected);
+    });
+
+    it('clears both opposite aliases without changing the other axis', () => {
+      app.keyDown(key('ArrowUp'));
+      app.keyDown(key('KeyW'));
+      app.keyDown(key('ArrowRight'));
+      app.keyDown(key('KeyS'));
+      expect(app.stickKnobY).toBe(1);
+      expect(app.stickKnobX).toBe(1);
+      app.keyUp(key('ArrowUp'));
+      app.keyUp(key('KeyW'));
+      expect(app.stickKnobY).toBe(1);
+      app.keyUp(key('KeyS'));
+      expect(app.stickKnobY).toBe(0);
+    });
+
+    it('allows arbitrarily long holds and same-direction aliases', () => {
+      app.keyDown(key('ArrowUp'));
+      for (let i = 0; i < 1000; i++) app.keyDown(key('ArrowUp', true));
+      app.keyDown(key('KeyW'));
+      app.keyUp(key('ArrowUp'));
+      expect(app.stickKnobY).toBe(-1);
+      app.keyUp(key('KeyW'));
+      expect(app.stickKnobY).toBe(0);
+    });
+
+    it('recovers rudder without reviving an overridden repeated key', () => {
+      app.keyDown(key('KeyQ'));
+      app.keyDown(key('KeyE'));
+      app.keyDown(key('KeyQ', true));
+      expect(app['keys'].has('KeyQ')).toBe(false);
+      expect(app['keys'].has('KeyE')).toBe(true);
+      app.keyUp(key('KeyE'));
+      expect(app['keys'].has('KeyQ')).toBe(false);
+    });
+
+    it('clears controls on pause and blur and requires fresh directional presses afterwards', () => {
+      app.keyDown(key('ArrowUp'));
+      app.keyDown(key('ArrowLeft'));
+      app.togglePause();
+      app.togglePause();
+      app.keyDown(key('ArrowUp', true));
+      expect(app.stickKnobY).toBe(0);
+      expect(app.stickKnobX).toBe(0);
+      app.keyDown(key('ArrowUp'));
+      expect(app.stickKnobY).toBe(-1);
+      app.blur();
+      expect(app.stickKnobY).toBe(0);
+    });
+
+    it('does not intercept modifiers, paused controls or focused inputs', () => {
+      app.keyDown({ ...key('ArrowUp'), altKey: true });
+      expect(app.stickKnobY).toBe(0);
+      app.paused = true;
+      app.keyDown(key('ArrowUp'));
+      expect(app.stickKnobY).toBe(0);
+      app.paused = false;
+      app.keyDown({ ...key('ArrowUp'), target: new HTMLInputElement() });
+      expect(app.stickKnobY).toBe(0);
+    });
+
+    it('allows copying diagnostic text without flight shortcuts', () => {
+      const event = { ...key('KeyP'), target: new HTMLTextAreaElement() };
+      app.keyDown(event);
+      expect(app.paused).toBe(false);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+    });
+
+    it('records accepted keys, rejection reasons and reset events', () => {
+      vi.stubGlobal('HTMLElement', class {});
+      vi.stubGlobal('document', { hidden: false, hasFocus: () => true, activeElement: null });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      app.diagnostics.start();
+      try {
+        app.keyDown(key('ArrowLeft'));
+        expect(app.diagnostics.text).toContain('[keydown accepted]');
+        expect(app.diagnostics.text).toContain('"rollInput":0');
+        app.paused = true;
+        app.keyDown(key('ArrowUp'));
+        expect(app.diagnostics.text).toContain('[keydown ignored] flight not running');
+        app.keyUp(key('ArrowLeft'));
+        expect(app.diagnostics.text).toContain('[keyup]');
+        app.blur(new Event('blur'));
+        expect(app.diagnostics.text).toContain('[controls released] blur');
+      } finally {
+        app.diagnostics.stop();
+        log.mockRestore();
+      }
+    });
+  });
+
   afterEach(() => {
     app.ngOnDestroy();
     vi.useRealTimers();

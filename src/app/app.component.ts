@@ -16,6 +16,13 @@ import { stickResponse } from './sim/controls';
 import { AIRFRAMES, metresToFeet, msToKnots } from './sim/airframes';
 import { AircraftPreviewComponent } from './aircraft-preview.component';
 import { Vector3 } from 'three';
+import { ConsoleDiagnostics } from './diagnostics';
+
+const DIRECTIONAL_KEYS = [
+  [['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS']],
+  [['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD']],
+  [['KeyQ'], ['KeyE']],
+];
 
 function isStatCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -116,6 +123,11 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private rudderPointer: number | null = null;
   private rudderElement: HTMLElement | null = null;
   private gunPointer: number | null = null;
+  readonly diagnostics = new ConsoleDiagnostics();
+  diagnosticsPanel = false;
+  private diagnosticsTimer: ReturnType<typeof setInterval> | null = null;
+  private frameCount = 0;
+  private physicsCount = 0;
 
   constructor(private zone: NgZone, private changes: ChangeDetectorRef) {
     this.network.onLaunch = session => {
@@ -126,6 +138,21 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
+    this.diagnostics.start();
+    console.log('[diagnostics] started', { version: this.version, userAgent: navigator.userAgent });
+    this.zone.runOutsideAngular(() => {
+      this.diagnosticsTimer = setInterval(() => {
+        if (this.diagnostics.active) console.log('[flight snapshot]', this.inputSnapshot(), {
+          frames: this.frameCount, physicsSteps: this.physicsCount,
+          controls: { ...this.aircraft.controls },
+          stick: [this.stickX, this.stickY], rudder: this.rudder,
+          autopilot: this.autopilot.active, speed: this.aircraft.airspeed,
+          rates: this.aircraft.rates.toArray(),
+        });
+        this.frameCount = this.physicsCount = 0;
+        if (this.diagnosticsPanel) this.changes.detectChanges();
+      }, 1000);
+    });
     try {
       this.graphics = new FlightRenderer(this.canvas.nativeElement, () => {
         this.paused = true;
@@ -152,6 +179,36 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   get running(): boolean { return this.started && !this.menu && !this.help && !this.paused && !this.error && this.aircraft.phase !== 'crashed'; }
+  private inputSnapshot(): object {
+    return {
+      running: this.running, started: this.started, menu: this.menu, help: this.help,
+      paused: this.paused, error: this.error, phase: this.aircraft.phase,
+      keys: [...this.keys], hidden: document.hidden, focused: document.hasFocus(),
+      activeElement: document.activeElement?.tagName,
+      pitchInput: this.stickKnobY, rollInput: this.stickKnobX,
+    };
+  }
+
+  downloadDiagnostics(): void {
+    const url = URL.createObjectURL(new Blob([this.diagnostics.text], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'machstrike-diagnostics.log';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  @HostListener('window:error', ['$event'])
+  diagnosticError(event: ErrorEvent): void {
+    console.error('[window error]', event.message, event.filename, event.lineno, event.error);
+  }
+
+  @HostListener('window:unhandledrejection', ['$event'])
+  diagnosticRejection(event: PromiseRejectionEvent): void {
+    console.error('[unhandled rejection]', event.reason);
+  }
   get knots(): number { return this.aircraft.airspeed * 1.94384; }
   get feet(): number { return this.aircraft.position.y * 3.28084; }
   get aglFeet(): number { return Math.max(0, this.aircraft.agl * 3.28084); }
@@ -486,12 +543,14 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   reload(): void { window.location.reload(); }
 
   private frame = (timestamp: number): void => {
+    this.frameCount++;
     this.music.setPlaying(this.running);
     const dt = this.last ? Math.min((timestamp - this.last) / 1000, 0.1) : 0;
     this.last = timestamp;
     if (this.running || this.networkLive) {
       this.accumulator += dt * this.timeScale;
       while (this.accumulator >= STEP) {
+        this.physicsCount++;
         this.updateControls(STEP);
         this.aircraft.step(STEP);
         const roundsBefore = this.combat.rounds;
@@ -655,18 +714,46 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keydown', ['$event'])
   keyDown(event: KeyboardEvent): void {
+    if (this.diagnostics.active) console.log('[keydown]', {
+      key: event.key, code: event.code, repeat: event.repeat,
+      alt: event.altKey, meta: event.metaKey, shift: event.shiftKey, ctrl: event.ctrlKey,
+      target: event.target instanceof HTMLElement ? event.target.tagName : null,
+    }, this.inputSnapshot());
     this.syncModifiers(event);
     // OS shortcuts (Cmd/Alt/Super combos) often swallow the keyup of keys already held, leaving a control stuck.
     if (event.altKey || event.metaKey || event.code.startsWith('Meta') || event.code.startsWith('OS')) { this.keys.clear(); return; }
-    if (event.target instanceof HTMLInputElement) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+      if (this.diagnostics.active) console.log('[keydown ignored] input focused');
+      return;
+    }
     const flightKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'Space', 'KeyB', 'KeyM', 'KeyF', 'KeyG', 'KeyL', 'KeyV', 'KeyP', 'KeyH', 'KeyR', 'KeyT', 'KeyZ', 'BracketLeft', 'BracketRight', 'Backslash', 'Comma', 'Period', 'Tab', 'Escape'];
-    if (!flightKeys.includes(event.code)) return;
+    if (!flightKeys.includes(event.code)) {
+      if (this.diagnostics.active) console.log('[keydown ignored] unrecognized code', event.code);
+      return;
+    }
     event.preventDefault();
     if (event.code === 'Escape' && !event.repeat) { if (this.help) this.help = false; else if (this.menu && this.started) this.resume(); else this.togglePause(); return; }
     if (event.code === 'KeyP' && !event.repeat) { this.togglePause(); return; }
-    if (!this.running) return;
+    if (!this.running) {
+      if (this.diagnostics.active) console.log('[keydown ignored] flight not running');
+      return;
+    }
     if (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.code === 'Backslash') { this.adjustHeldPath(event.code); return; }
+    const directions = DIRECTIONAL_KEYS.find(axis => axis.some(direction => direction.includes(event.code)));
+    if (directions) {
+      // A fresh direction overrides missed releases; repeats cannot revive an overridden key.
+      if (event.repeat && !this.keys.has(event.code)) {
+        if (this.diagnostics.active) console.log('[keydown ignored] overridden repeat', event.code);
+        return;
+      }
+      if (!event.repeat) {
+        for (const direction of directions) {
+          if (!direction.includes(event.code)) for (const code of direction) this.keys.delete(code);
+        }
+      }
+    }
     this.keys.add(event.code);
+    if (this.diagnostics.active) console.log('[keydown accepted]', event.code, [...this.keys]);
     if (event.repeat) return;
     switch (event.code) {
       case 'KeyM': this.launch(); break;
@@ -697,17 +784,21 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     // macOS suppresses keyup for other keys while Cmd is held.
     if (event.code.startsWith('Meta') || event.code.startsWith('OS')) this.keys.clear();
     else this.keys.delete(event.code);
+    if (this.diagnostics.active) console.log('[keyup]', { key: event.key, code: event.code }, [...this.keys]);
   }
   private syncModifiers(event: KeyboardEvent): void {
     if (!event.shiftKey) { this.keys.delete('ShiftLeft'); this.keys.delete('ShiftRight'); }
     if (!event.ctrlKey) { this.keys.delete('ControlLeft'); this.keys.delete('ControlRight'); }
   }
-  @HostListener('window:blur')
-  @HostListener('window:pagehide')
-  @HostListener('window:contextmenu')
-  blur(): void { this.releaseControls(); }
+  @HostListener('window:blur', ['$event'])
+  @HostListener('window:pagehide', ['$event'])
+  @HostListener('window:contextmenu', ['$event'])
+  blur(event?: Event): void { this.releaseControls(event?.type ?? 'blur'); }
   @HostListener('document:visibilitychange')
-  visibility(): void { if (document.hidden) this.blur(); }
+  visibility(): void {
+    if (this.diagnostics.active) console.log('[visibility]', { hidden: document.hidden });
+    if (document.hidden) this.releaseControls('visibility hidden');
+  }
 
   stickStart(event: PointerEvent): void {
     if (!this.running || this.stickPointer !== null) return;
@@ -757,7 +848,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   }
   brakeEnd(): void { this.keys.delete('KeyB'); }
-  private releaseControls(): void {
+  private releaseControls(reason = 'application reset'): void {
+    if (this.diagnostics.active) console.log('[controls released]', reason, this.inputSnapshot());
     this.keys.clear();
     this.stickX = this.stickY = this.rudder = 0;
     this.stickPointer = this.rudderPointer = this.gunPointer = null;
@@ -766,6 +858,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.aircraft.controls.brake = this.combat.firing = false;
   }
   ngOnDestroy(): void {
+    if (this.diagnosticsTimer !== null) clearInterval(this.diagnosticsTimer);
+    this.diagnostics.stop();
     if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
     this.network.dispose(); cancelAnimationFrame(this.animation); this.graphics?.dispose(); this.music.dispose(); this.sound.dispose();
   }

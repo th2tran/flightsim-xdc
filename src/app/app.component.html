@@ -288,3 +288,18 @@
     </div>
   }
 </main>
+<button class="diagnostics-toggle" type="button" (click)="diagnosticsPanel = !diagnosticsPanel" [attr.aria-expanded]="diagnosticsPanel" aria-controls="diagnostics-panel">LOG</button>
+@if (diagnosticsPanel) {
+  <section id="diagnostics-panel" class="diagnostics-panel" aria-label="Console diagnostics">
+    <div class="diagnostics-actions">
+      <strong>CONSOLE LOG</strong>
+      <button type="button" (click)="diagnostics.active ? diagnostics.stop() : diagnostics.start()">{{ diagnostics.active ? 'FREEZE LOG' : 'RECORD LOG' }}</button>
+      <button type="button" (click)="logText.focus(); logText.select()">SELECT ALL</button>
+      <button type="button" (click)="downloadDiagnostics()">DOWNLOAD</button>
+      <button type="button" (click)="diagnostics.clear()">CLEAR</button>
+      <button type="button" (click)="diagnosticsPanel = false">CLOSE</button>
+    </div>
+    <p>Last 300 messages; captured locally even when closed. Select all to copy if downloads are unavailable in your host.</p>
+    <textarea #logText readonly aria-label="Captured console output" [value]="diagnostics.text" spellcheck="false"></textarea>
+  </section>
+}

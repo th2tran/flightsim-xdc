@@ -1,6 +1,45 @@
 $background: #0b141c;
 $accent: #edb272;
 
+.diagnostics-toggle {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 100;
+  font: 10px monospace;
+}
+
+.diagnostics-panel {
+  position: fixed;
+  inset: auto 8px 52px;
+  z-index: 100;
+  padding: 12px;
+  background: #0b141c;
+  color: #fff;
+  border: 1px solid #edb272;
+  font: 11px/1.4 monospace;
+
+  .diagnostics-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    button { font: 10px monospace; }
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    height: min(40dvh, 320px);
+    resize: vertical;
+    background: #050a0f;
+    color: #fff;
+    font: 11px/1.4 monospace;
+    white-space: pre;
+    user-select: text;
+  }
+}
+
 .flight-info .autopilot-status {
   min-height: 28px;
   padding: 5px 7px;
