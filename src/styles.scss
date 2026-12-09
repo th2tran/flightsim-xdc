@@ -160,6 +160,18 @@ $accent: #edb272;
     font: 8px monospace;
   }
 
+  select {
+    width: 100%;
+    min-height: 36px;
+    margin: 5px 0 10px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    color: var(--text);
+    background: var(--panel);
+    font: 9px monospace;
+  }
+
   input {
     width: 100%;
     min-height: 32px;

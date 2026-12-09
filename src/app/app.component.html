@@ -18,8 +18,12 @@
   </header>
   @if (audioPanel) {
     <section id="music-settings" class="music-settings panel" aria-label="Music and sound effect settings">
-      <div class="panel-heading"><span>NORTHSTAR / ORIGINAL SCORE</span><button (click)="audioPanel = false" aria-label="Close music settings">✕</button></div>
-      <p>Cinematic brass, strings &amp; field drums.</p>
+      <div class="panel-heading"><span>{{ music.cue | uppercase }} / ORIGINAL SCORE</span><button (click)="audioPanel = false" aria-label="Close music settings">✕</button></div>
+      <label for="music-cue">TRACK</label>
+      <select id="music-cue" aria-label="Background music track" [value]="music.cue" [disabled]="!!audioError" (change)="setMusicCue($event)">
+        @for (cue of musicCues; track cue.id) { <option [value]="cue.id">{{ cue.name }}</option> }
+      </select>
+      <p>{{ musicDescription }}</p>
       <button class="music-toggle" (click)="toggleMusic()" [disabled]="!!audioError" [attr.aria-pressed]="music.enabled">{{ music.enabled ? 'MUTE MUSIC' : 'ENABLE MUSIC' }}</button>
       <label for="music-volume">VOLUME <span>{{ music.volume * 100 | number:'1.0-0' }}%</span></label>
       <input id="music-volume" aria-label="Music volume" type="range" min="0" max="100" step="1" [value]="music.volume * 100" (input)="setMusicVolume($event)">

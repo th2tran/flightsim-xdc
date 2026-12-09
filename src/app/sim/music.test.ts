@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FlightMusic } from './music';
+import { FlightMusic, isMusicCueId, MUSIC_CUES } from './music';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('background music lifecycle', () => {
+  it('offers distinct original music cues and accepts a cue selection before playback', () => {
+    const music = new FlightMusic(vi.fn());
+    expect(MUSIC_CUES.map(cue => cue.id)).toEqual(['northstar', 'afterburner', 'blue-hour', 'redline']);
+    expect(MUSIC_CUES.find(cue => cue.id === 'afterburner')?.description).toContain('synth-rock');
+    expect(isMusicCueId('afterburner')).toBe(true);
+    expect(isMusicCueId('unknown')).toBe(false);
+    music.setCue('afterburner');
+    expect(music.cue).toBe('afterburner');
+    music.dispose();
+  });
+
   it('creates no audio before a user gesture and clamps volume', () => {
     const constructor = vi.fn();
     vi.stubGlobal('AudioContext', constructor);

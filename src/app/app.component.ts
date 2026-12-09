@@ -6,7 +6,7 @@ import { VERSION } from '../../version.js';
 import { Combat, InterceptDifficulty } from './sim/combat';
 import { CAMPAIGN_BOGEYS, CAMPAIGN_ORIGIN, campaignBogeyCount, CampaignMode, CampaignSession, connectWebxdc, PeerInfo, slotOffset } from './sim/network';
 import { FlightRenderer, ScreenTarget } from './sim/renderer';
-import { FlightMusic } from './sim/music';
+import { FlightMusic, isMusicCueId, MUSIC_CUES } from './sim/music';
 import { FlightSound } from './sim/sound';
 import { flightWarning, WARNING_LABELS } from './sim/warnings';
 import { Autopilot } from './sim/autopilot';
@@ -95,6 +95,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   audioError = '';
   effectsError = '';
   audioSettingsError = '';
+  readonly musicCues = MUSIC_CUES;
+  get musicDescription(): string {
+    return this.musicCues.find(cue => cue.id === this.music.cue)?.description ?? '';
+  }
   readonly sound = new FlightSound((error: unknown) => {
     console.warn('Flight sound effects unavailable', error);
     this.effectsError = 'Sound effects are unavailable in this host. Visual warnings remain active.';
@@ -377,6 +381,15 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.music.setVolume(Number((event.target as HTMLInputElement).value) / 100);
     this.saveAudioSettings();
   }
+  setMusicCue(event: Event): void {
+    const cue = (event.target as HTMLSelectElement).value;
+    if (!isMusicCueId(cue)) {
+      this.audioSettingsError = 'Selected music cue is invalid; the current cue remains active.';
+      return;
+    }
+    this.music.setCue(cue);
+    this.saveAudioSettings();
+  }
 
   private restoreAudioSettings(): void {
     try {
@@ -388,11 +401,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         || typeof settings.musicVolume !== 'number' || !Number.isFinite(settings.musicVolume)
         || settings.musicVolume < 0 || settings.musicVolume > 1
         || typeof settings.effectsVolume !== 'number' || !Number.isFinite(settings.effectsVolume)
-        || settings.effectsVolume < 0 || settings.effectsVolume > 1) {
-        throw new Error('Invalid saved audio volume settings');
+        || settings.effectsVolume < 0 || settings.effectsVolume > 1
+        || ('musicCue' in settings && !isMusicCueId(settings.musicCue))) {
+        throw new Error('Invalid saved audio settings');
       }
       this.music.setVolume(settings.musicVolume);
       this.sound.setVolume(settings.effectsVolume);
+      if ('musicCue' in settings && isMusicCueId(settings.musicCue)) this.music.setCue(settings.musicCue);
     } catch (error: unknown) {
       console.warn('Unable to restore audio settings', error);
       this.audioSettingsError = 'Saved volume settings could not be restored. Default volumes are in use.';
@@ -402,7 +417,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private saveAudioSettings(): void {
     try {
       localStorage.setItem('machstrike-audio', JSON.stringify({
-        musicVolume: this.music.volume, effectsVolume: this.sound.volume,
+        musicVolume: this.music.volume, effectsVolume: this.sound.volume, musicCue: this.music.cue,
       }));
       this.audioSettingsError = '';
     } catch (error: unknown) {
