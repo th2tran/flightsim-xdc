@@ -1,5 +1,5 @@
 <main class="flight-deck" [class.touch-mode]="touch" [class.cockpit]="cockpit">
-  <canvas #world class="world" aria-label="Three-dimensional flight environment"></canvas>
+  <canvas #world class="world" [style.visibility]="diagnostics3dEnabled ? 'visible' : 'hidden'" aria-label="Three-dimensional flight environment"></canvas>
   <div class="vignette"></div>
   <header class="topbar">
     <button class="brand" (click)="openMenu()" aria-label="Open mission briefing">
@@ -297,9 +297,11 @@
       <button type="button" (click)="logText.focus(); logText.select()">SELECT ALL</button>
       <button type="button" (click)="downloadDiagnostics()">DOWNLOAD</button>
       <button type="button" (click)="diagnostics.clear()">CLEAR</button>
+      <button type="button" (click)="toggleDiagnosticRendering()" [attr.aria-pressed]="!diagnostics3dEnabled">{{ diagnostics3dEnabled ? 'DISABLE 3D' : 'ENABLE 3D' }}</button>
       <button type="button" (click)="diagnosticsPanel = false">CLOSE</button>
     </div>
     <p>Last 300 messages; captured locally even when closed. Select all to copy if downloads are unavailable in your host.</p>
+    <p>DISABLE 3D tests rendering load; flight, weapons and HUD continue. Repeats are summarized once per second; compare eventAgeMs on fresh presses and releases.</p>
     <textarea #logText readonly aria-label="Captured console output" [value]="diagnostics.text" spellcheck="false"></textarea>
   </section>
 }

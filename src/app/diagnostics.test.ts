@@ -1,5 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConsoleDiagnostics } from './diagnostics';
+import { ConsoleDiagnostics, keyboardEventTiming } from './diagnostics';
+
+describe('keyboard event delivery timing', () => {
+  beforeEach(() => {
+    vi.stubGlobal('performance', { now: () => 5000, timeOrigin: 1700000000000 });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('measures queued events against the performance clock', () => {
+    expect(keyboardEventTiming({ timeStamp: 1500 })).toEqual({
+      eventTimestampMs: 1500, handledAtMs: 5000, timestampClock: 'performance', eventAgeMs: 3500,
+    });
+    expect(keyboardEventTiming({ timeStamp: 4998 })).toMatchObject({ eventAgeMs: 2 });
+  });
+
+  it('normalizes legacy Unix timestamps', () => {
+    expect(keyboardEventTiming({ timeStamp: 1700000001500 })).toMatchObject({
+      timestampClock: 'unix', eventAgeMs: 3500,
+    });
+  });
+
+  it('does not present reused repeat timestamps as delivery latency', () => {
+    expect(keyboardEventTiming({ timeStamp: 1500, repeat: true })).toMatchObject({
+      eventAgeMs: null, repeatTimestampAgeMs: 3500,
+    });
+    expect(keyboardEventTiming({ timeStamp: 1500, repeat: false })).toMatchObject({ eventAgeMs: 3500 });
+  });
+  it.each([0, -1, NaN, Infinity, 5001])('marks unusable timestamp %s instead of reporting zero latency', timeStamp => {
+    expect(keyboardEventTiming({ timeStamp })).toMatchObject({ eventTimestampMs: timeStamp, eventAgeMs: null });
+  });
+});
 
 describe('console diagnostics', () => {
   let diagnostics: ConsoleDiagnostics;

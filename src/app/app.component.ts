@@ -12,11 +12,11 @@ import { flightWarning, WARNING_LABELS } from './sim/warnings';
 import { Autopilot } from './sim/autopilot';
 import { FlightInstructor } from './sim/guidance';
 import { FlyByWire } from './sim/fly-by-wire';
-import { stickResponse } from './sim/controls';
+import { keyboardResponse, stickResponse } from './sim/controls';
 import { AIRFRAMES, metresToFeet, msToKnots } from './sim/airframes';
 import { AircraftPreviewComponent } from './aircraft-preview.component';
 import { Vector3 } from 'three';
-import { ConsoleDiagnostics } from './diagnostics';
+import { ConsoleDiagnostics, keyboardEventTiming } from './diagnostics';
 
 const DIRECTIONAL_KEYS = [
   [['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS']],
@@ -125,9 +125,12 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private gunPointer: number | null = null;
   readonly diagnostics = new ConsoleDiagnostics();
   diagnosticsPanel = false;
+  diagnostics3dEnabled = true;
   private diagnosticsTimer: ReturnType<typeof setInterval> | null = null;
   private frameCount = 0;
   private physicsCount = 0;
+  private frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
+  private repeatedKeys: Record<string, { count: number; firstTimestampMs: number; lastTimestampMs: number }> = {};
 
   constructor(private zone: NgZone, private changes: ChangeDetectorRef) {
     this.network.onLaunch = session => {
@@ -144,12 +147,15 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       this.diagnosticsTimer = setInterval(() => {
         if (this.diagnostics.active) console.log('[flight snapshot]', this.inputSnapshot(), {
           frames: this.frameCount, physicsSteps: this.physicsCount,
+          frameCosts: this.frameCostSnapshot(), repeatedKeys: this.repeatedKeys,
           controls: { ...this.aircraft.controls },
           stick: [this.stickX, this.stickY], rudder: this.rudder,
           autopilot: this.autopilot.active, speed: this.aircraft.airspeed,
           rates: this.aircraft.rates.toArray(),
         });
         this.frameCount = this.physicsCount = 0;
+        this.frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
+        this.repeatedKeys = {};
         if (this.diagnosticsPanel) this.changes.detectChanges();
       }, 1000);
     });
@@ -198,6 +204,28 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  toggleDiagnosticRendering(): void {
+    this.diagnostics3dEnabled = !this.diagnostics3dEnabled;
+    if (!this.diagnostics3dEnabled) {
+      this.targets = [];
+      this.flightPath.visible = false;
+    }
+    console.log('[diagnostic rendering]', { enabled: this.diagnostics3dEnabled });
+  }
+
+  private frameCostSnapshot(): object {
+    const frames = this.frameCount || 1;
+    return {
+      renderingEnabled: this.diagnostics3dEnabled,
+      averageSimulationMs: this.frameCosts.simulationMs / frames,
+      averageRenderMs: this.frameCosts.renderMs / frames,
+      averageUiMs: this.frameCosts.uiMs / frames,
+      averageTotalMs: this.frameCosts.totalMs / frames,
+      maxTotalMs: this.frameCosts.maxTotalMs,
+      maxIntervalMs: this.frameCosts.maxIntervalMs,
+    };
   }
 
   @HostListener('window:error', ['$event'])
@@ -543,7 +571,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   reload(): void { window.location.reload(); }
 
   private frame = (timestamp: number): void => {
+    const frameStart = this.diagnostics.active ? performance.now() : 0;
     this.frameCount++;
+    if (this.diagnostics.active && this.last) this.frameCosts.maxIntervalMs = Math.max(this.frameCosts.maxIntervalMs, timestamp - this.last);
     this.music.setPlaying(this.running);
     const dt = this.last ? Math.min((timestamp - this.last) / 1000, 0.1) : 0;
     this.last = timestamp;
@@ -588,15 +618,25 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.completeLanding();
     this.sound.setPlaying(this.running);
     this.sound.update(this.aircraft, this.combat.incoming);
-    if (this.graphics && !this.error) {
+    const renderStart = this.diagnostics.active ? performance.now() : 0;
+    if (this.graphics && !this.error && this.diagnostics3dEnabled) {
       this.targets = this.graphics.draw(this.aircraft, this.combat);
       this.flightPath = this.graphics.projectVelocity(this.aircraft);
     }
+    const uiStart = this.diagnostics.active ? performance.now() : 0;
     if (timestamp - this.lastUi > 75) {
       this.updateRadar();
       this.persistResult();
       this.changes.detectChanges();
       this.lastUi = timestamp;
+    }
+    if (this.diagnostics.active) {
+      const frameEnd = performance.now();
+      this.frameCosts.simulationMs += renderStart - frameStart;
+      this.frameCosts.renderMs += uiStart - renderStart;
+      this.frameCosts.uiMs += frameEnd - uiStart;
+      this.frameCosts.totalMs += frameEnd - frameStart;
+      this.frameCosts.maxTotalMs = Math.max(this.frameCosts.maxTotalMs, frameEnd - frameStart);
     }
     this.animation = requestAnimationFrame(this.frame);
   };
@@ -633,13 +673,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   private updateControls(dt: number): void {
     const held = (code: string): number => this.keys.has(code) ? 1 : 0;
-    const pitch = this.keyAxis('ArrowDown', 'KeyS', 'ArrowUp', 'KeyW');
-    const roll = this.keyAxis('ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA');
+    const pitch = keyboardResponse(this.keyAxis('ArrowDown', 'KeyS', 'ArrowUp', 'KeyW'));
+    const roll = keyboardResponse(this.keyAxis('ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA'));
     const pilotPitch = clamp(pitch + stickResponse(this.stickY), -1, 1);
     if (this.autopilot.active) this.flyByWire.capture(this.aircraft);
     this.aircraft.controls.pitch = this.flyByWire.command(this.aircraft, pilotPitch);
     this.aircraft.controls.roll = clamp(roll + stickResponse(this.stickX), -1, 1);
-    this.aircraft.controls.yaw = clamp(held('KeyE') - held('KeyQ') + this.rudder, -1, 1);
+    this.aircraft.controls.yaw = clamp(keyboardResponse(held('KeyE') - held('KeyQ'), 0.25) + this.rudder, -1, 1);
     this.aircraft.controls.throttle = clamp(this.aircraft.controls.throttle + (held('ShiftLeft') + held('ShiftRight') - held('ControlLeft') - held('ControlRight')) * dt * 0.30, 0, 1);
     this.aircraft.controls.brake = this.keys.has('KeyB');
     this.combat.firing = this.keys.has('Space') || this.gunPointer !== null;
@@ -714,7 +754,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keydown', ['$event'])
   keyDown(event: KeyboardEvent): void {
-    if (this.diagnostics.active) console.log('[keydown]', {
+    if (this.diagnostics.active && event.repeat) {
+      const repeats = this.repeatedKeys[event.code] ??= { count: 0, firstTimestampMs: event.timeStamp, lastTimestampMs: event.timeStamp };
+      repeats.count++;
+      repeats.lastTimestampMs = event.timeStamp;
+    }
+    if (this.diagnostics.active && !event.repeat) console.log('[keydown]', {
+      ...keyboardEventTiming(event), trusted: event.isTrusted,
       key: event.key, code: event.code, repeat: event.repeat,
       alt: event.altKey, meta: event.metaKey, shift: event.shiftKey, ctrl: event.ctrlKey,
       target: event.target instanceof HTMLElement ? event.target.tagName : null,
@@ -723,19 +769,19 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     // OS shortcuts (Cmd/Alt/Super combos) often swallow the keyup of keys already held, leaving a control stuck.
     if (event.altKey || event.metaKey || event.code.startsWith('Meta') || event.code.startsWith('OS')) { this.keys.clear(); return; }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-      if (this.diagnostics.active) console.log('[keydown ignored] input focused');
+      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] input focused');
       return;
     }
     const flightKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'Space', 'KeyB', 'KeyM', 'KeyF', 'KeyG', 'KeyL', 'KeyV', 'KeyP', 'KeyH', 'KeyR', 'KeyT', 'KeyZ', 'BracketLeft', 'BracketRight', 'Backslash', 'Comma', 'Period', 'Tab', 'Escape'];
     if (!flightKeys.includes(event.code)) {
-      if (this.diagnostics.active) console.log('[keydown ignored] unrecognized code', event.code);
+      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] unrecognized code', event.code);
       return;
     }
     event.preventDefault();
     if (event.code === 'Escape' && !event.repeat) { if (this.help) this.help = false; else if (this.menu && this.started) this.resume(); else this.togglePause(); return; }
     if (event.code === 'KeyP' && !event.repeat) { this.togglePause(); return; }
     if (!this.running) {
-      if (this.diagnostics.active) console.log('[keydown ignored] flight not running');
+      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] flight not running');
       return;
     }
     if (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.code === 'Backslash') { this.adjustHeldPath(event.code); return; }
@@ -743,7 +789,6 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (directions) {
       // A fresh direction overrides missed releases; repeats cannot revive an overridden key.
       if (event.repeat && !this.keys.has(event.code)) {
-        if (this.diagnostics.active) console.log('[keydown ignored] overridden repeat', event.code);
         return;
       }
       if (!event.repeat) {
@@ -753,7 +798,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       }
     }
     this.keys.add(event.code);
-    if (this.diagnostics.active) console.log('[keydown accepted]', event.code, [...this.keys]);
+    if (this.diagnostics.active && !event.repeat) console.log('[keydown accepted]', event.code, [...this.keys]);
     if (event.repeat) return;
     switch (event.code) {
       case 'KeyM': this.launch(); break;
@@ -780,6 +825,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keyup', ['$event'])
   keyUp(event: KeyboardEvent): void {
+    if (this.diagnostics.active) console.log('[keyup received]', {
+      ...keyboardEventTiming(event), trusted: event.isTrusted,
+      key: event.key, code: event.code, repeat: event.repeat,
+    }, this.inputSnapshot());
     this.syncModifiers(event);
     // macOS suppresses keyup for other keys while Cmd is held.
     if (event.code.startsWith('Meta') || event.code.startsWith('OS')) this.keys.clear();

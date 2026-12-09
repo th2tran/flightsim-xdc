@@ -78,6 +78,29 @@ describe('completed sortie landing', () => {
       expect(app.stickKnobY).toBe(0);
     });
 
+    it('softens keyboard steering without reducing touch or throttle authority', () => {
+      const pitch = vi.spyOn(app.flyByWire, 'command');
+      app.keyDown(key('ArrowDown'));
+      app.keyDown(key('KeyS'));
+      app.keyDown(key('ArrowRight'));
+      app.keyDown(key('KeyD'));
+      app.keyDown(key('KeyE'));
+      app['updateControls'](1 / 120);
+      expect(pitch).toHaveBeenLastCalledWith(app.aircraft, 0.5);
+      expect(app.aircraft.controls.roll).toBe(0.5);
+      expect(app.aircraft.controls.yaw).toBe(0.25);
+      app.blur();
+      app.stickX = app.stickY = 1;
+      app['rudder'] = 1;
+      app.keyDown({ ...key('ShiftLeft'), shiftKey: true });
+      const throttle = app.aircraft.controls.throttle;
+      app['updateControls'](1 / 120);
+      expect(pitch).toHaveBeenLastCalledWith(app.aircraft, 1);
+      expect(app.aircraft.controls.roll).toBe(1);
+      expect(app.aircraft.controls.yaw).toBe(1);
+      expect(app.aircraft.controls.throttle - throttle).toBeCloseTo(0.30 / 120);
+    });
+
     it('recovers rudder without reviving an overridden repeated key', () => {
       app.keyDown(key('KeyQ'));
       app.keyDown(key('KeyE'));
@@ -141,6 +164,27 @@ describe('completed sortie landing', () => {
         log.mockRestore();
       }
     });
+
+    it('summarizes repeats without flooding the console or changing held inputs', () => {
+      vi.stubGlobal('HTMLElement', class {});
+      vi.stubGlobal('document', { hidden: false, hasFocus: () => true, activeElement: null });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      app.diagnostics.start();
+      try {
+        app.keyDown(key('ArrowDown'));
+        log.mockClear();
+        for (let i = 0; i < 100; i++) app.keyDown({ ...key('ArrowDown', true), timeStamp: 50129 });
+        expect(log).not.toHaveBeenCalled();
+        expect(app['repeatedKeys'].ArrowDown).toEqual({ count: 100, firstTimestampMs: 50129, lastTimestampMs: 50129 });
+        expect(app.stickKnobY).toBe(1);
+        app.keyUp(key('ArrowDown'));
+        expect(app.stickKnobY).toBe(0);
+        expect(log).toHaveBeenCalledWith('[keyup received]', expect.objectContaining({ eventAgeMs: null }), expect.any(Object));
+      } finally {
+        app.diagnostics.stop();
+        log.mockRestore();
+      }
+    });
   });
 
   afterEach(() => {
@@ -181,6 +225,38 @@ describe('completed sortie landing', () => {
     expect(app.started).toBe(true);
   });
 
+  it('profiles frame stages and skips only drawing during a rendering comparison', () => {
+    const draw = vi.fn(() => []);
+    const projectVelocity = vi.fn(() => ({ x: 50, y: 50, visible: true }));
+    app.graphics = { draw, projectVelocity, dispose: vi.fn() } as unknown as AppComponent['graphics'];
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now += 5);
+    app.diagnostics.start();
+    try {
+      app['frame'](1000);
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(app['frameCostSnapshot']()).toMatchObject({
+        renderingEnabled: true, averageSimulationMs: 5, averageRenderMs: 5, averageUiMs: 5, averageTotalMs: 15,
+      });
+      app.toggleDiagnosticRendering();
+      expect(app.targets).toEqual([]);
+      expect(app.flightPath.visible).toBe(false);
+      app['keys'].add('Space');
+      const rounds = app.combat.rounds;
+      app['frame'](1100);
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(app.combat.rounds).toBeLessThan(rounds);
+      expect(app['frameCostSnapshot']()).toMatchObject({ renderingEnabled: false, maxIntervalMs: 100 });
+      app.toggleDiagnosticRendering();
+      app['frame'](1200);
+      expect(draw).toHaveBeenCalledTimes(2);
+    } finally {
+      app.diagnostics.stop();
+      vi.restoreAllMocks();
+      log.mockRestore();
+    }
+  });
   it('detects touchdown in the simulation loop before advancing another physics step', () => {
     app.combat.bogeys.forEach(bogey => { bogey.health = 0; });
     const step = vi.spyOn(app.aircraft, 'step').mockImplementation(() => { app.aircraft.phase = 'landed'; });

@@ -1,3 +1,19 @@
+export function keyboardEventTiming(event: Pick<KeyboardEvent, 'timeStamp'> & Partial<Pick<KeyboardEvent, 'repeat'>>): object {
+  const handledAtMs = performance.now();
+  const eventTimestampMs = event.timeStamp;
+  // Older embedded hosts may use Unix milliseconds instead of the performance clock.
+  const timestampClock = eventTimestampMs > 1e12 ? 'unix' : 'performance';
+  const createdAtMs = timestampClock === 'unix' ? eventTimestampMs - performance.timeOrigin : eventTimestampMs;
+  const age = handledAtMs - createdAtMs;
+  return {
+    eventTimestampMs,
+    handledAtMs,
+    timestampClock,
+    eventAgeMs: !event.repeat && Number.isFinite(age) && eventTimestampMs > 0 && age >= 0 ? age : null,
+    ...(event.repeat ? { repeatTimestampAgeMs: Number.isFinite(age) && eventTimestampMs > 0 && age >= 0 ? age : null } : {}),
+  };
+}
+
 export class ConsoleDiagnostics {
   text = '';
   active = false;

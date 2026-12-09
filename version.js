@@ -1,2 +1,2 @@
 // Generated release metadata. Keep aligned with package.json.
-export const VERSION = "0.8.0.64";
+export const VERSION = "0.8.1.70";
