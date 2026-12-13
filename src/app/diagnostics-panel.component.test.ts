@@ -1,4 +1,5 @@
 import '@angular/compiler';
+import { ElementRef } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagnosticsPanelComponent } from './diagnostics-panel.component';
 import { ConsoleDiagnostics } from './diagnostics';
@@ -48,6 +49,52 @@ describe('diagnostics panel', () => {
     expect(textarea.focus).toHaveBeenCalledOnce();
     expect(textarea.select).toHaveBeenCalledOnce();
     expect(vi.mocked(textarea.focus).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(textarea.select).mock.invocationCallOrder[0]);
+  });
+
+  it('follows new log text only while autoscroll is enabled', () => {
+    const textarea = { scrollTop: 0, scrollHeight: 100 };
+    panel.ngDoCheck();
+    panel.ngAfterViewChecked();
+    panel.logText = new ElementRef(textarea as HTMLTextAreaElement);
+    panel.ngDoCheck();
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(100);
+    textarea.scrollTop = 20;
+    panel.ngDoCheck();
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(20);
+    diagnostics.text = 'new entry';
+    textarea.scrollHeight = 200;
+    panel.ngDoCheck();
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(200);
+    panel.toggleAutoScroll();
+    expect(panel.autoScroll).toBe(false);
+    textarea.scrollTop = 30;
+    diagnostics.text = 'another entry';
+    panel.ngDoCheck();
+    textarea.scrollTop = 200;
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(30);
+    panel.toggleAutoScroll();
+    expect(textarea.scrollTop).toBe(200);
+    panel.logText = undefined;
+    panel.ngAfterViewChecked();
+    panel.toggleAutoScroll();
+    panel.toggleAutoScroll();
+    panel.logText = new ElementRef(textarea as HTMLTextAreaElement);
+    textarea.scrollTop = 0;
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(200);
+  });
+
+  it('does not force a scroll when a panel is opened with autoscroll disabled', () => {
+    panel.toggleAutoScroll();
+    const textarea = { scrollTop: 12, scrollHeight: 100 } as HTMLTextAreaElement;
+    panel.logText = new ElementRef(textarea);
+    panel.ngDoCheck();
+    panel.ngAfterViewChecked();
+    expect(textarea.scrollTop).toBe(12);
   });
 
   it('requests a rendering toggle without changing the input', () => {

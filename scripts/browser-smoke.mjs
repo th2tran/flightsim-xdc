@@ -68,6 +68,28 @@ try {
       assert.match(await logText.inputValue(), /diagnostics-closed-marker/);
       await page.evaluate(() => console.log('diagnostics-open-marker'));
       await page.waitForFunction(() => document.querySelector('#diagnostics-panel textarea')?.value.includes('diagnostics-open-marker'));
+      const autoScroll = page.getByRole('button', { name: /AUTOSCROLL/ });
+      assert.equal(await autoScroll.getAttribute('aria-pressed'), 'true');
+      await page.evaluate(() => {
+        for (let i = 0; i < 60; i++) console.log(`autoscroll-fill-${i}`);
+      });
+      await page.waitForFunction(() => {
+        const log = document.querySelector('#diagnostics-panel textarea');
+        return log?.value.includes('autoscroll-fill-59') && log.scrollHeight > log.clientHeight
+          && log.scrollTop >= log.scrollHeight - log.clientHeight - 1;
+      });
+      await autoScroll.click();
+      await page.waitForFunction(() => [...document.querySelectorAll('.diagnostics-actions button')]
+        .some(button => button.textContent.includes('AUTOSCROLL') && button.getAttribute('aria-pressed') === 'false'));
+      await logText.evaluate(log => { log.scrollTop = 0; });
+      await page.evaluate(() => console.log('autoscroll-disabled-marker'));
+      await page.waitForFunction(() => document.querySelector('#diagnostics-panel textarea')?.value.includes('autoscroll-disabled-marker'));
+      assert.equal(await logText.evaluate(log => log.scrollTop), 0);
+      await autoScroll.click();
+      await page.waitForFunction(() => {
+        const log = document.querySelector('#diagnostics-panel textarea');
+        return log && log.scrollTop >= log.scrollHeight - log.clientHeight - 1;
+      });
       await page.getByRole('button', { name: 'SELECT ALL' }).click();
       assert.equal(await logText.evaluate(element => element.selectionEnd - element.selectionStart), (await logText.inputValue()).length);
       const downloadPromise = page.waitForEvent('download');

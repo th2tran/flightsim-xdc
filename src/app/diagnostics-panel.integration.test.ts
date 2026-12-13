@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import '@angular/compiler';
+import { ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ConsoleDiagnostics } from './diagnostics';
+import { DiagnosticsPanelComponent } from './diagnostics-panel.component';
+
+describe('diagnostics autoscroll integration', () => {
+  let fixture: ComponentFixture<DiagnosticsPanelComponent>;
+  let diagnostics: ConsoleDiagnostics;
+
+  beforeAll(async () => {
+    await resolveComponentResources(async url => readFileSync(new URL(url, import.meta.url), 'utf8'));
+    TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [DiagnosticsPanelComponent] }).compileComponents();
+    diagnostics = new ConsoleDiagnostics();
+    fixture = TestBed.createComponent(DiagnosticsPanelComponent);
+    fixture.componentRef.setInput('diagnostics', diagnostics);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    TestBed.resetTestingModule();
+  });
+
+  afterAll(() => TestBed.resetTestEnvironment());
+
+  function refresh(): void {
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+  }
+
+  it('follows rendered entries, preserves the reader position when disabled, and resumes on re-enabling', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    diagnostics.text = 'earlier entries';
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    const textarea = root.querySelector<HTMLTextAreaElement>('textarea')!;
+    let height = 300;
+    Object.defineProperty(textarea, 'scrollHeight', { configurable: true, get: () => height });
+    const toggle = [...root.querySelectorAll<HTMLButtonElement>('.diagnostics-actions button')]
+      .find(button => button.textContent?.includes('AUTOSCROLL'))!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    diagnostics.text += '\nnew entry';
+    refresh();
+    expect(textarea.value).toBe(diagnostics.text);
+    expect(textarea.scrollTop).toBe(300);
+    toggle.click();
+    refresh();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    textarea.scrollTop = 42;
+    diagnostics.text += '\nanother entry';
+    height = 500;
+    refresh();
+    expect(textarea.value).toBe(diagnostics.text);
+    expect(textarea.scrollTop).toBe(42);
+    toggle.click();
+    refresh();
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(textarea.scrollTop).toBe(500);
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    expect(root.querySelector('textarea')).toBeNull();
+    diagnostics.text += '\nwhile closed';
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    expect(root.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe(diagnostics.text);
+  });
+});

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { AfterViewChecked, ChangeDetectionStrategy, Component, DoCheck, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
 import { ConsoleDiagnostics } from './diagnostics';
 
 @Component({
@@ -8,12 +8,43 @@ import { ConsoleDiagnostics } from './diagnostics';
   templateUrl: './diagnostics-panel.component.html',
   styleUrl: './diagnostics-panel.component.scss',
 })
-export class DiagnosticsPanelComponent {
+export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
   @Input({ required: true }) diagnostics!: ConsoleDiagnostics;
   @Input({ required: true }) renderingEnabled = true;
   @Output() renderingToggle = new EventEmitter<void>();
+  @ViewChild('logText') logText?: ElementRef<HTMLTextAreaElement>;
 
   open = false;
+  autoScroll = true;
+  private lastText = '';
+  private lastTextarea?: HTMLTextAreaElement;
+  private previousScrollTop = 0;
+
+  ngDoCheck(): void {
+    const textarea = this.logText?.nativeElement;
+    if (!this.autoScroll && textarea && textarea === this.lastTextarea && this.diagnostics.text !== this.lastText) {
+      this.previousScrollTop = textarea.scrollTop;
+    }
+  }
+
+  ngAfterViewChecked(): void {
+    const textarea = this.logText?.nativeElement;
+    if (!textarea) {
+      this.lastTextarea = undefined;
+      return;
+    }
+    if (textarea !== this.lastTextarea || this.diagnostics.text !== this.lastText) {
+      if (this.autoScroll) textarea.scrollTop = textarea.scrollHeight;
+      else if (textarea === this.lastTextarea) textarea.scrollTop = this.previousScrollTop;
+      this.lastText = this.diagnostics.text;
+      this.lastTextarea = textarea;
+    }
+  }
+
+  toggleAutoScroll(): void {
+    this.autoScroll = !this.autoScroll;
+    if (this.autoScroll && this.logText) this.logText.nativeElement.scrollTop = this.logText.nativeElement.scrollHeight;
+  }
 
   toggleOpen(): void { this.open = !this.open; }
 

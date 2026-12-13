@@ -4,6 +4,7 @@
     <div class="diagnostics-actions">
       <strong>CONSOLE LOG</strong>
       <button type="button" (click)="toggleRecording()">{{ diagnostics.active ? 'FREEZE LOG' : 'RECORD LOG' }}</button>
+      <button type="button" (click)="toggleAutoScroll()" [attr.aria-pressed]="autoScroll">AUTOSCROLL {{ autoScroll ? 'ON' : 'OFF' }}</button>
       <button type="button" (click)="selectAll(logText)">SELECT ALL</button>
       <button type="button" (click)="download()">DOWNLOAD</button>
       <button type="button" (click)="diagnostics.clear()">CLEAR</button>
