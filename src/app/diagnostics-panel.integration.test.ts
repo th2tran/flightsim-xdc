@@ -37,6 +37,38 @@ describe('diagnostics autoscroll integration', () => {
     fixture.detectChanges();
   }
 
+  it('docks on every side, resizes and retains layout when reopened', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    const panel = root.querySelector<HTMLElement>('#diagnostics-panel')!;
+    expect(panel.dataset.dock).toBe('bottom');
+    const sides = root.querySelectorAll<HTMLButtonElement>('[aria-label="Dock log panel"] button');
+    expect(sides).toHaveLength(4);
+    for (const side of sides) {
+      side.click();
+      refresh();
+      expect(panel.dataset.dock).toBe(side.textContent?.trim());
+      expect(side.getAttribute('aria-pressed')).toBe('true');
+      expect([...sides].filter(button => button.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+    }
+    const slider = root.querySelector<HTMLInputElement>('[aria-label="Log panel size"]')!;
+    expect([slider.min, slider.max, slider.step]).toEqual(['20', '85', '1']);
+    for (const size of ['20', '65', '85']) {
+      slider.value = size;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      refresh();
+      expect(panel.style.getPropertyValue('--panel-size')).toBe(`${size}%`);
+    }
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    const reopened = root.querySelector<HTMLElement>('#diagnostics-panel')!;
+    expect(reopened.dataset.dock).toBe('left');
+    expect(reopened.style.getPropertyValue('--panel-size')).toBe('85%');
+  });
+
   it('follows rendered entries, preserves the reader position when disabled, and resumes on re-enabling', () => {
     const root: HTMLElement = fixture.nativeElement;
     diagnostics.text = 'earlier entries';

@@ -1,6 +1,14 @@
 <button class="diagnostics-toggle" type="button" (click)="toggleOpen()" [attr.aria-expanded]="open" aria-controls="diagnostics-panel">LOG</button>
 @if (open) {
-  <section id="diagnostics-panel" class="diagnostics-panel" aria-label="Console diagnostics">
+  <section id="diagnostics-panel" class="diagnostics-panel" [attr.data-dock]="dock" [style.--panel-size]="size + '%'" aria-label="Console diagnostics">
+    <div class="diagnostics-layout">
+      <div role="group" aria-label="Dock log panel">
+        @for (side of dockSides; track side) {
+          <button type="button" (click)="dock = side" [attr.aria-pressed]="dock === side" [attr.aria-label]="'Dock log panel ' + side">{{ side }}</button>
+        }
+      </div>
+      <label>SIZE {{ size }}% <input aria-label="Log panel size" type="range" min="20" max="85" step="1" [value]="size" (input)="size = +panelSize.value" #panelSize></label>
+    </div>
     <div class="diagnostics-actions">
       <strong>CONSOLE LOG</strong>
       <button type="button" (click)="toggleRecording()">{{ diagnostics.active ? 'FREEZE LOG' : 'RECORD LOG' }}</button>

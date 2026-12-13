@@ -134,7 +134,12 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private frameCount = 0;
   private physicsCount = 0;
   private frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
-  private repeatedKeys: Record<string, { count: number; firstTimestampMs: number; lastTimestampMs: number }> = {};
+  private repeatedKeys: Record<string, {
+    count: number; firstTimestampMs: number; lastTimestampMs: number;
+    outcomes: Record<string, number>;
+    lastEvent?: object;
+  }> = {};
+  private lastKeyboardEvent: object | null = null;
 
   constructor(private zone: NgZone, private changes: ChangeDetectorRef) {
     this.network.onLaunch = session => {
@@ -148,8 +153,12 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.diagnostics.start();
     console.log('[diagnostics] started', { version: this.version, userAgent: navigator.userAgent });
     this.zone.runOutsideAngular(() => {
+      let lastSnapshotAt = performance.now();
       this.diagnosticsTimer = setInterval(() => {
+        const snapshotAt = performance.now();
         if (this.diagnostics.active) console.log('[flight snapshot]', this.inputSnapshot(), {
+          snapshotIntervalMs: snapshotAt - lastSnapshotAt,
+          lastKeyboardEvent: this.lastKeyboardEvent,
           frames: this.frameCount, physicsSteps: this.physicsCount,
           frameCosts: this.frameCostSnapshot(), repeatedKeys: this.repeatedKeys,
           controls: { ...this.aircraft.controls },
@@ -157,6 +166,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
           autopilot: this.autopilot.active, speed: this.aircraft.airspeed,
           rates: this.aircraft.rates.toArray(),
         });
+        lastSnapshotAt = snapshotAt;
         this.frameCount = this.physicsCount = 0;
         this.frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
         this.repeatedKeys = {};
@@ -197,6 +207,24 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       activeElement: document.activeElement?.tagName,
       pitchInput: this.stickKnobY, rollInput: this.stickKnobX,
     };
+  }
+
+  private recordKeyboardOutcome(event: KeyboardEvent, outcome: string): void {
+    if (!this.diagnostics.active) return;
+    const details = {
+      ...keyboardEventTiming(event), key: event.key, code: event.code,
+      repeat: event.repeat, trusted: event.isTrusted, outcome,
+      target: event.target instanceof HTMLElement ? event.target.tagName : null,
+      alt: event.altKey, meta: event.metaKey, shift: event.shiftKey, ctrl: event.ctrlKey,
+      keys: [...this.keys], rollInput: this.stickKnobX,
+      appliedRoll: this.aircraft.controls.roll,
+    };
+    this.lastKeyboardEvent = details;
+    if (event.repeat) {
+      const repeats = this.repeatedKeys[event.code];
+      repeats.outcomes[outcome] = (repeats.outcomes[outcome] ?? 0) + 1;
+      repeats.lastEvent = details;
+    } else console.log('[keyboard outcome]', details);
   }
 
   toggleDiagnosticRendering(): void {
@@ -759,7 +787,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   @HostListener('window:keydown', ['$event'])
   keyDown(event: KeyboardEvent): void {
     if (this.diagnostics.active && event.repeat) {
-      const repeats = this.repeatedKeys[event.code] ??= { count: 0, firstTimestampMs: event.timeStamp, lastTimestampMs: event.timeStamp };
+      const repeats = this.repeatedKeys[event.code] ??= { count: 0, firstTimestampMs: event.timeStamp, lastTimestampMs: event.timeStamp, outcomes: {} };
       repeats.count++;
       repeats.lastTimestampMs = event.timeStamp;
     }
@@ -771,28 +799,36 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     }, this.inputSnapshot());
     this.syncModifiers(event);
     // OS shortcuts (Cmd/Alt/Super combos) often swallow the keyup of keys already held, leaving a control stuck.
-    if (event.altKey || event.metaKey || event.code.startsWith('Meta') || event.code.startsWith('OS')) { this.keys.clear(); return; }
+    if (event.altKey || event.metaKey || event.code.startsWith('Meta') || event.code.startsWith('OS')) {
+      this.keys.clear();
+      this.recordKeyboardOutcome(event, 'modifier shortcut: controls cleared');
+      return;
+    }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
       if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] input focused');
+      this.recordKeyboardOutcome(event, 'input focused');
       return;
     }
     const flightKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'Space', 'KeyB', 'KeyM', 'KeyF', 'KeyG', 'KeyL', 'KeyV', 'KeyP', 'KeyH', 'KeyR', 'KeyT', 'KeyZ', 'BracketLeft', 'BracketRight', 'Backslash', 'Comma', 'Period', 'Tab', 'Escape'];
     if (!flightKeys.includes(event.code)) {
       if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] unrecognized code', event.code);
+      this.recordKeyboardOutcome(event, 'unrecognized code');
       return;
     }
     event.preventDefault();
-    if (event.code === 'Escape' && !event.repeat) { if (this.help) this.help = false; else if (this.menu && this.started) this.resume(); else this.togglePause(); return; }
-    if (event.code === 'KeyP' && !event.repeat) { this.togglePause(); return; }
+    if (event.code === 'Escape' && !event.repeat) { if (this.help) this.help = false; else if (this.menu && this.started) this.resume(); else this.togglePause(); this.recordKeyboardOutcome(event, 'menu shortcut'); return; }
+    if (event.code === 'KeyP' && !event.repeat) { this.togglePause(); this.recordKeyboardOutcome(event, 'pause shortcut'); return; }
     if (!this.running) {
       if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] flight not running');
+      this.recordKeyboardOutcome(event, 'flight not running');
       return;
     }
-    if (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.code === 'Backslash') { this.adjustHeldPath(event.code); return; }
+    if (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.code === 'Backslash') { this.adjustHeldPath(event.code); this.recordKeyboardOutcome(event, 'flight-path trim'); return; }
     const directions = DIRECTIONAL_KEYS.find(axis => axis.some(direction => direction.includes(event.code)));
     if (directions) {
       // A fresh direction overrides missed releases; repeats cannot revive an overridden key.
       if (event.repeat && !this.keys.has(event.code)) {
+        this.recordKeyboardOutcome(event, 'repeat without held key');
         return;
       }
       if (!event.repeat) {
@@ -802,6 +838,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       }
     }
     this.keys.add(event.code);
+    this.recordKeyboardOutcome(event, 'accepted');
     if (this.diagnostics.active && !event.repeat) console.log('[keydown accepted]', event.code, [...this.keys]);
     if (event.repeat) return;
     switch (event.code) {
@@ -837,6 +874,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     // macOS suppresses keyup for other keys while Cmd is held.
     if (event.code.startsWith('Meta') || event.code.startsWith('OS')) this.keys.clear();
     else this.keys.delete(event.code);
+    if (this.diagnostics.active) this.lastKeyboardEvent = {
+      ...keyboardEventTiming(event), key: event.key, code: event.code, outcome: 'keyup',
+      keys: [...this.keys], rollInput: this.stickKnobX, appliedRoll: this.aircraft.controls.roll,
+    };
     if (this.diagnostics.active) console.log('[keyup]', { key: event.key, code: event.code }, [...this.keys]);
   }
   private syncModifiers(event: KeyboardEvent): void {

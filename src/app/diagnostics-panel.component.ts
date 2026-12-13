@@ -16,6 +16,9 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
 
   open = false;
   autoScroll = true;
+  dock: 'top' | 'right' | 'bottom' | 'left' = 'bottom';
+  size = 50;
+  readonly dockSides = ['top', 'right', 'bottom', 'left'] as const;
   private lastText = '';
   private lastTextarea?: HTMLTextAreaElement;
   private previousScrollTop = 0;

@@ -175,7 +175,10 @@ describe('completed sortie landing', () => {
         log.mockClear();
         for (let i = 0; i < 100; i++) app.keyDown({ ...key('ArrowDown', true), timeStamp: 50129 });
         expect(log).not.toHaveBeenCalled();
-        expect(app['repeatedKeys'].ArrowDown).toEqual({ count: 100, firstTimestampMs: 50129, lastTimestampMs: 50129 });
+        expect(app['repeatedKeys'].ArrowDown).toMatchObject({
+          count: 100, firstTimestampMs: 50129, lastTimestampMs: 50129,
+          outcomes: { accepted: 100 }, lastEvent: { code: 'ArrowDown', outcome: 'accepted' },
+        });
         expect(app.stickKnobY).toBe(1);
         app.keyUp(key('ArrowDown'));
         expect(app.stickKnobY).toBe(0);
@@ -183,6 +186,33 @@ describe('completed sortie landing', () => {
       } finally {
         app.diagnostics.stop();
         log.mockRestore();
+      }
+    });
+
+    it('records rejected opposite-direction repeats without flooding or changing input behavior', () => {
+      vi.stubGlobal('HTMLElement', class {});
+      vi.stubGlobal('document', { hidden: false, hasFocus: () => true, activeElement: null });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      app.diagnostics.start();
+      try {
+        app.keyDown(key('ArrowLeft'));
+        log.mockClear();
+        for (let i = 0; i < 100; i++) app.keyDown(key('ArrowRight', true));
+        expect(log).not.toHaveBeenCalled();
+        expect(app['repeatedKeys'].ArrowRight).toMatchObject({
+          count: 100, outcomes: { 'repeat without held key': 100 },
+          lastEvent: { code: 'ArrowRight', keys: ['ArrowLeft'], outcome: 'repeat without held key' },
+        });
+        app.keyDown(key('ArrowRight'));
+        expect(app['lastKeyboardEvent']).toMatchObject({ code: 'ArrowRight', outcome: 'accepted', keys: ['ArrowRight'] });
+        app['updateControls'](1 / 120);
+        expect(app.aircraft.controls.roll).toBeGreaterThan(0);
+        app.keyUp(key('ArrowRight'));
+        expect(app['lastKeyboardEvent']).toMatchObject({ code: 'ArrowRight', outcome: 'keyup', keys: [] });
+        app.keyDown({ ...key('ArrowLeft', true), target: new HTMLTextAreaElement() });
+        expect(app['repeatedKeys'].ArrowLeft.outcomes).toEqual({ 'input focused': 1 });
+      } finally {
+        app.diagnostics.stop();
       }
     });
   });
