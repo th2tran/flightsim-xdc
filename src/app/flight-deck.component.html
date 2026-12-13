@@ -1,0 +1,85 @@
+<main class="flight-deck" [class.touch-mode]="deck.touch" [class.cockpit]="deck.cockpit">
+  <canvas #world class="world" [style.visibility]="deck.diagnostics3dEnabled ? 'visible' : 'hidden'" aria-label="Three-dimensional flight environment"></canvas>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <button class="brand" (click)="deck.openMenu()" aria-label="Open mission briefing">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 19 14 29 22 29 25 19 21 18 28 22 31 16 29 10 31 14 28 13 21 3 25 3 22 13 14Z"/></svg>
+      <span>MACHSTRIKE<small>TACTICAL FLIGHT SIMULATOR</small></span>
+    </button>
+    <div class="mission-strip"><span class="live-dot"></span><span>{{ deck.missionName }}<small>{{ deck.missionDetail }}</small></span></div>
+    <div class="top-actions">
+      <span class="timer">{{ deck.elapsed }}<small>FLIGHT TIME</small></span>
+      <button class="icon-button music-button" (click)="deck.audioPanel = !deck.audioPanel" aria-label="Music settings" [attr.aria-expanded]="deck.audioPanel" aria-controls="music-settings" [class.music-muted]="!deck.music.enabled">♫</button>
+      <button (click)="deck.toggleCamera()" [attr.aria-label]="deck.cockpit ? 'Switch to chase view' : 'Switch to cockpit view'" title="Camera · V">{{ deck.cockpit ? 'CHASE' : 'COCKPIT' }}</button>
+      <button class="icon-button" (click)="deck.showHelp()" aria-label="Controls and flight manual">?</button>
+      <button class="icon-button expand-button" (click)="deck.fullscreen()" aria-label="Toggle fullscreen">⛶</button>
+      <button class="icon-button" (click)="deck.togglePause()" [attr.aria-label]="deck.paused ? 'Resume' : 'Pause'">{{ deck.paused ? '▶' : 'Ⅱ' }}</button>
+    </div>
+  </header>
+  @if (deck.audioPanel) {
+    <app-audio-settings [state]="deck" (closed)="deck.audioPanel = false"
+      (musicToggled)="deck.toggleMusic()" (effectsToggled)="deck.toggleEffects()"
+      (musicCueChanged)="deck.setMusicCue($event)" (musicVolumeChanged)="deck.setMusicVolume($event)"
+      (effectsVolumeChanged)="deck.setEffectsVolume($event)"></app-audio-settings>
+  }
+
+  <div class="flight-info"><span class="tag">{{ deck.aircraft.airframe.name }}</span><span>VIPER 1–1</span><span class="muted">6-DOF / {{ deck.cockpit ? 'HUD' : 'CHASE' }}</span><span class="muted">FPA HOLD {{ deck.heldPathLabel }}</span><button class="autopilot-status" [class.engaged]="deck.autopilot.active" (click)="deck.autopilotPanel = !deck.autopilotPanel; deck.audioPanel = false" aria-label="Autopilot settings" aria-controls="autopilot-settings" [attr.aria-expanded]="deck.autopilotPanel">AP {{ deck.autopilot.status }}</button>@if (deck.autopilot.active || deck.timeScale > 1) {<button class="time-compression" [class.engaged]="deck.timeScale > 1" (click)="deck.cycleTimeScale()" [attr.aria-label]="'Time compression ' + deck.timeScale + 'x, select to change'">▶▶ {{ deck.timeScale }}×</button>}</div>
+  @if (deck.autopilotPanel) {
+    <section id="autopilot-settings" class="autopilot-settings panel" aria-label="Autopilot controls">
+      <div class="panel-heading"><span>AUTOPILOT / {{ deck.autopilot.mode | uppercase }}</span><button (click)="deck.autopilotPanel = false" aria-label="Close autopilot settings">✕</button></div>
+      <p>Capture current flight targets or recover wings level. Manual input disconnects AP.</p>
+      <div class="autopilot-actions"><button (click)="deck.engageAutopilot()" [disabled]="!deck.running">CAPTURE &amp; HOLD</button><button (click)="deck.engageAutopilot(true)" [disabled]="!deck.running">WINGS LEVEL</button></div>
+      <button class="autopilot-stall" (click)="deck.engageStallRecovery()" [disabled]="!deck.running">STALL RECOVERY · T</button>
+      <div class="autopilot-actions autopilot-automatic">
+        <button (click)="deck.engageAutomaticFlight(true)" [disabled]="!deck.running || deck.aircraft.phase === 'airborne'">AUTO TAKEOFF</button>
+        <button (click)="deck.engageAutomaticFlight(false)" [disabled]="!deck.running || deck.aircraft.phase !== 'airborne'">RETURN &amp; LAND</button>
+      </div>
+      @if (deck.autopilot.automaticFlight) {
+        <p role="status">RWY {{ deck.autopilot.runway }} · {{ deck.autopilot.mode === 'takeoff' ? 'DEPARTURE' : (deck.autopilot.landingStage | uppercase) }}<br>Gear, flaps and thrust managed automatically. Manual flight or configuration input disconnects AP.</p>
+        @if (deck.autopilot.mode === 'landing') { <button class="autopilot-stall" (click)="deck.commandGoAround()" [disabled]="!deck.running || deck.autopilot.landingStage === 'rollout'">GO AROUND</button> }
+      }
+      @if (deck.autopilot.mode === 'stall-recovery') { <p role="status">UNLOAD WING · LEVEL WINGS · FULL THRUST<br>Altitude loss expected. Monitor terrain. After 3 seconds of safe airflow and speed, AP switches to wings-level flight.</p> }
+      <label>HEADING (°)<input aria-label="Autopilot heading" type="number" min="0" max="359" step="1" [value]="deck.autopilot.heading" [disabled]="deck.autopilot.mode !== 'hold'" (change)="deck.setAutopilotTarget($event, 'heading')"></label>
+      <label>ALTITUDE MSL (FT)<input aria-label="Autopilot altitude" type="number" min="1000" max="30000" step="100" [value]="deck.autopilot.altitude" [disabled]="deck.autopilot.mode !== 'hold'" (change)="deck.setAutopilotTarget($event, 'altitude')"></label>
+      <label>AIRSPEED (KT)<input aria-label="Autopilot airspeed" type="number" min="220" max="550" step="10" [value]="deck.autopilot.speed" [disabled]="!deck.autopilot.active || deck.autopilot.mode === 'stall-recovery' || deck.autopilot.automaticFlight" (change)="deck.setAutopilotTarget($event, 'speed')"></label>
+      <div class="autopilot-time" [class.locked]="!!deck.combat.network"><span>TIME COMPRESSION <small>&lt; / &gt;</small></span><button (click)="deck.changeTimeScale(-1)" [disabled]="!deck.running || deck.timeScale === 1" aria-label="Slower time compression">−</button><strong>{{ deck.timeScale }}×</strong><button (click)="deck.changeTimeScale(1)" [disabled]="!deck.running || !deck.autopilot.active || deck.timeScale === 16 || !!deck.combat.network" [attr.title]="deck.combat.network ? 'Network campaigns run in real time for every pilot' : null" aria-label="Faster time compression">+</button>@if (deck.combat.network) { <small class="autopilot-time-note">REAL TIME · NETWORK CAMPAIGN</small> }</div>
+      <button class="autopilot-disconnect" (click)="deck.disconnectAutopilot()" [disabled]="!deck.autopilot.active">DISCONNECT · H</button>
+      <small>H: hold / disconnect · R: wings level · T: stall recovery<br>Hold / level: 500 ft minimum terrain clearance. Stall recovery: 100 ft minimum, altitude loss expected. Auto takeoff needs an aligned runway start. Return &amp; Land flies an extended approach to this airbase and goes around if unstable. Monitor all automatic flight; recovery is not guaranteed.</small>
+    </section>
+  }
+  <div class="environment-info"><span><i></i> VFR CONDITIONS</span><span>WIND CALM · VIS 25 KM</span></div>
+
+  <app-hud [deck]="deck" (targetSelected)="deck.selectTarget($event)"></app-hud>
+
+  <aside class="left-console">
+    <app-throttle-panel [aircraft]="deck.aircraft" (throttleInput)="deck.setThrottle($event)"></app-throttle-panel>
+    <app-configuration-controls [aircraft]="deck.aircraft" (gearToggled)="deck.toggleGear()" (flapsToggled)="deck.toggleFlaps()" (brakePressed)="deck.brakeStart($event)" (brakeReleased)="deck.brakeEnd()"></app-configuration-controls>
+  </aside>
+
+  <aside class="right-console">
+    <app-radar-panel [deck]="deck" (rangeChange)="deck.cycleRadarRange()"></app-radar-panel>
+    <app-target-panel [deck]="deck" (targetRequested)="deck.target()"></app-target-panel>
+  </aside>
+
+  <div class="notification" [class.show]="!!deck.notification && deck.started && !deck.menu && !deck.help" role="status"><span>{{ deck.activeScenario === 'training' && deck.combat.time >= deck.combat.messageUntil ? 'FLIGHT SCHOOL / INSTRUCTOR' : 'COMMS' }}</span>{{ deck.notification }}</div>
+  @if (deck.combat.complete && !deck.welcomingBack && !deck.menu && !deck.help && deck.aircraft.phase !== 'crashed') {
+    <div class="mission-success">OBJECTIVE COMPLETE. RETURN TO BASE!<span>+{{ deck.score }} PTS · RTB {{ deck.baseBearing }}° / {{ deck.baseDistance }} KM</span></div>
+  }
+  @if (deck.aircraft.phase === 'landed' && !deck.welcomingBack && !deck.menu && !deck.help) {
+    <div class="landing-report">TOUCHDOWN {{ deck.aircraft.touchdownRate | number:'1.1-1' }} M/S · HOLD BRAKE TO STOP</div>
+  }
+
+  <app-touch-flight-controls [deck]="deck" (stickPressed)="deck.stickStart($event)" (stickMoved)="deck.stickMove($event)" (stickReleased)="deck.stickEnd($event)" (rudderPressed)="deck.rudderStart($event.event, $event.direction)" (rudderReleased)="deck.rudderEnd($event)" (targetRequested)="deck.target()"></app-touch-flight-controls>
+
+  <footer class="bottom-bar">
+    <app-combat-controls [deck]="deck" (missileRequested)="deck.launch()" (flareRequested)="deck.flare()" (gunPressed)="deck.gunStart($event)" (gunReleased)="deck.gunEnd($event)"></app-combat-controls>
+  </footer>
+  <div class="keyboard-hint"><span><kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> FLY</span><span><kbd>Q E</kbd> RUDDER</span><span><kbd>[ ]</kbd> PATH TRIM</span><span><kbd>SHIFT / CTRL</kbd> THROTTLE</span><span><kbd>TAB</kbd> TARGET</span><button (click)="deck.touch = !deck.touch">{{ deck.touch ? 'HIDE' : 'SHOW' }} TOUCH CONTROLS</button></div>
+
+  @if (deck.welcomingBack) {
+    <div class="welcome-back" role="status">Congratulations and welcome back!</div>
+  }
+  @if (deck.menu || deck.help || deck.paused || deck.error || deck.aircraft.phase === 'crashed') {
+    <app-flight-dialogs [deck]="deck"></app-flight-dialogs>
+  }
+</main>

@@ -1,0 +1,13 @@
+<div class="modal-backdrop">
+  @if (deck.error) {
+    <section class="dialog error-dialog" role="alertdialog" aria-modal="true" aria-labelledby="error-title"><span class="eyebrow">SYSTEM STATUS</span><h1 id="error-title">Graphics unavailable</h1><p>{{ deck.error }}</p><button class="primary-button" (click)="deck.reload()">REOPEN FLIGHT SYSTEMS</button></section>
+  } @else if (deck.help) {
+    <app-flight-manual (closed)="deck.help = false"></app-flight-manual>
+  } @else if (deck.menu) {
+    <app-briefing [deck]="deck"></app-briefing>
+  } @else if (deck.aircraft.phase === 'crashed') {
+    <section class="dialog result" role="dialog" aria-modal="true" aria-labelledby="result-title"><span class="eyebrow danger-text">SORTIE ENDED</span><h1 id="result-title">Aircraft lost.</h1><p>{{ deck.aircraft.crashReason }}. {{ deck.activeScenario === 'network' ? 'The campaign continues without you. Return to mission select to join or launch the next one.' : 'Review your approach and fly again.' }}</p><div class="result-stats"><div><strong>{{ deck.combat.kills }}</strong><span>CONFIRMED KILLS</span></div><div><strong>{{ deck.elapsed }}</strong><span>FLIGHT TIME</span></div><div><strong>{{ deck.score }}</strong><span>SCORE</span></div></div><div class="result-actions"><button (click)="deck.openMenu()">MISSION SELECT</button>@if (deck.activeScenario !== 'network') { <button class="primary-button" (click)="deck.start()">FLY AGAIN →</button> }</div></section>
+  } @else {
+    <section class="dialog pause-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-title"><span class="eyebrow">FLIGHT ON HOLD</span><h1 id="pause-title">Take a breath.</h1><p>{{ deck.networkLive ? 'Network campaigns cannot be paused. Your jet keeps flying and the battle goes on.' : 'Simulation paused. Your aircraft is right where you left it.' }}</p><button class="primary-button" (click)="deck.resume()">RESUME FLIGHT →</button><button (click)="deck.openMenu()">MISSION SELECT</button><button (click)="deck.showHelp()">FLIGHT MANUAL</button></section>
+  }
+</div>

@@ -1,0 +1,8 @@
+<div class="panel throttle-panel">
+  <div class="panel-heading"><span>ENGINE</span><span class="status-dot"></span></div>
+  <div class="throttle-value">{{ aircraft.controls.throttle * 100 | number:'1.0-0' }}<small>%</small><span [class.burning]="aircraft.controls.throttle > 0.88">{{ aircraft.controls.throttle > 0.88 ? 'A / B' : 'MIL' }}</span></div>
+  <input class="throttle-slider" aria-label="Engine throttle" type="range" min="0" max="100" step="1" [value]="aircraft.controls.throttle * 100" (input)="throttleInput.emit($event)">
+  <div class="scale-labels"><span>IDLE</span><span>MAX</span></div>
+  <div class="fuel-line"><span>FUEL</span><strong>{{ aircraft.fuel | number:'1.0-0' }} <small>KG</small></strong></div>
+  <div class="fuel-bar"><span [style.width.%]="aircraft.fuel / aircraft.airframe.fuel * 100"></span></div>
+</div>

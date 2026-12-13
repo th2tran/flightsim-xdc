@@ -1,0 +1,5 @@
+<div class="configuration">
+  <button [class.active]="aircraft.gear" (click)="gearToggled.emit()"><span class="indicator"></span>GEAR<kbd>G</kbd><b>{{ aircraft.gear ? 'DN' : 'UP' }}</b></button>
+  <button [class.active]="aircraft.flaps" (click)="flapsToggled.emit()"><span class="indicator"></span>FLAPS<kbd>L</kbd><b>{{ aircraft.flaps ? 'DN' : 'UP' }}</b></button>
+  <button class="hold-button" (pointerdown)="brakePressed.emit($event)" (pointerup)="brakeReleased.emit()" (pointercancel)="brakeReleased.emit()" (lostpointercapture)="brakeReleased.emit()" [class.active]="aircraft.controls.brake"><span class="indicator"></span>BRAKE<kbd>B</kbd><b>HOLD</b></button>
+</div>

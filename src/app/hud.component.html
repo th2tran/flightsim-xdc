@@ -1,0 +1,38 @@
+<section class="hud" aria-label="Primary flight display">
+  <div class="heading-display"><span>HDG</span><strong>{{ deck.heading }}<small>°</small></strong><div class="heading-scale">@for (offset of deck.headingMarks; track offset) { <span>{{ deck.headingMark(offset) }}</span> }</div><b>▴</b></div>
+  <div class="speed-tape"><span class="hud-label">AIRSPEED</span><div class="tape-values"><span>{{ deck.knots + 40 | number:'1.0-0' }}</span><span>{{ deck.knots + 20 | number:'1.0-0' }}</span><strong>{{ deck.knots | number:'1.0-0' }}<small>KTS</small></strong><span>{{ deck.knots - 20 > 0 ? (deck.knots - 20 | number:'1.0-0') : '—' }}</span><span>{{ deck.knots - 40 > 0 ? (deck.knots - 40 | number:'1.0-0') : '—' }}</span></div><small>GS {{ deck.knots | number:'1.0-0' }}</small></div>
+  <div class="altitude-tape"><span class="hud-label">ALTITUDE</span><div class="tape-values"><span>{{ deck.feet + 200 | number:'1.0-0' }}</span><span>{{ deck.feet + 100 | number:'1.0-0' }}</span><strong>{{ deck.feet | number:'1.0-0' }}<small>FT</small></strong><span>{{ deck.feet - 100 > 0 ? (deck.feet - 100 | number:'1.0-0') : '—' }}</span><span>{{ deck.feet - 200 > 0 ? (deck.feet - 200 | number:'1.0-0') : '—' }}</span></div><small>R {{ deck.aglFeet | number:'1.0-0' }}</small></div>
+  <svg class="attitude" viewBox="0 0 400 320" aria-label="Pitch ladder and bank indicator">
+    <defs><clipPath id="pitch-clip"><rect x="75" y="35" width="250" height="250"/></clipPath></defs>
+    <path class="bank-arc" d="M110 51 A130 130 0 0 1 290 51 M200 16V25 M135 34l5 8 M265 34l-5 8 M110 51l7 6 M290 51l-7 6"/>
+    <g [attr.transform]="'rotate(' + (-deck.bankDegrees) + ' 200 160)'">
+      <path d="M194 31 200 23 206 31"/>
+      <g clip-path="url(#pitch-clip)">
+        <g [attr.transform]="'translate(0 ' + (deck.pitchDegrees * 5) + ')'">
+          @for (mark of deck.pitchMarks; track mark) {
+            <g [attr.transform]="'translate(0 ' + (-mark * 5) + ')'" [class.negative-pitch]="mark < 0">
+              <path [attr.d]="mark === 0 ? 'M70 160H173 M227 160H330' : 'M134 156V160H176 M224 160H266V156'"/>
+              @if (mark !== 0) { <text x="119" y="164">{{ mark }}</text><text x="276" y="164">{{ mark }}</text> }
+            </g>
+          }
+        </g>
+      </g>
+    </g>
+    <path class="boresight" d="M166 160H188L194 166H206L212 160H234 M200 147V153"/>
+    <path class="gun-cross" d="M200 119V126 M200 194V201 M159 160H166 M234 160H241"/>
+  </svg>
+  <div class="acquisition-circle" [class.locked]="deck.combat.lock >= 1" [style.width.px]="(deck.graphics?.acquisitionRadius ?? 0) * 2" [style.height.px]="(deck.graphics?.acquisitionRadius ?? 0) * 2"></div>
+  @if (deck.flightPath.visible) {
+    <div class="flight-path" [style.left.%]="deck.flightPath.x" [style.top.%]="deck.flightPath.y"><span></span></div>
+  }
+  <div class="g-readout">{{ deck.aircraft.gLoad | number:'1.1-1' }} G<small>AOA {{ deck.aircraft.alpha * 57.2958 | number:'1.0-0' }}°</small></div>
+  <div class="vs-readout">{{ deck.vsi > 0 ? '+' : '' }}{{ deck.vsi | number:'1.0-0' }}<small>FT / MIN</small></div>
+  @if (deck.warning && deck.started) { <div class="warning" role="status">{{ deck.warning }}</div> }
+  @for (target of deck.targets; track target.id) {
+    @if (target.visible) {
+      <button class="target-marker" [class.selected]="target.selected" [class.friendly]="target.friendly" [class.target-locked]="target.selected && deck.combat.lock >= 1" [style.left.%]="target.x" [style.top.%]="target.y" (click)="targetSelected.emit(target.id)" [attr.aria-label]="(target.friendly ? 'Wingman ' : 'Select ') + target.label + ', pilot ' + target.pilot">
+        <span class="pilot-bubble" [class.human]="target.human" aria-hidden="true">{{ target.pilot }}</span><span class="target-box"></span><small>{{ target.label }} · {{ target.range / 1000 | number:'1.1-1' }}</small>
+      </button>
+    }
+  }
+</section>

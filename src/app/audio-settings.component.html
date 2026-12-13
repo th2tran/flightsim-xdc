@@ -1,0 +1,21 @@
+<section id="music-settings" class="music-settings panel" aria-label="Music and sound effect settings">
+  <div class="panel-heading"><span>{{ state.music.cue | uppercase }} / ORIGINAL SCORE</span><button (click)="closed.emit()" aria-label="Close music settings">✕</button></div>
+  <label for="music-cue">TRACK</label>
+  <select id="music-cue" aria-label="Background music track" [value]="state.music.cue" [disabled]="!!state.audioError" (change)="musicCueChanged.emit($event)">
+    @for (cue of state.musicCues; track cue.id) { <option [value]="cue.id">{{ cue.name }}</option> }
+  </select>
+  <p>{{ state.musicDescription }}</p>
+  <button class="music-toggle" (click)="musicToggled.emit()" [disabled]="!!state.audioError" [attr.aria-pressed]="state.music.enabled">{{ state.music.enabled ? 'MUTE MUSIC' : 'ENABLE MUSIC' }}</button>
+  <label for="music-volume">VOLUME <span>{{ state.music.volume * 100 | number:'1.0-0' }}%</span></label>
+  <input id="music-volume" aria-label="Music volume" type="range" min="0" max="100" step="1" [value]="state.music.volume * 100" (input)="musicVolumeChanged.emit($event)">
+  @if (state.audioError) { <p role="status" class="danger-text">{{ state.audioError }}</p> }
+  <hr>
+  <p>ENGINE &amp; WARNING EFFECTS</p>
+  <button class="music-toggle" (click)="effectsToggled.emit()" [disabled]="!!state.effectsError" [attr.aria-pressed]="state.sound.enabled">{{ state.sound.enabled ? 'MUTE EFFECTS' : 'ENABLE EFFECTS' }}</button>
+  <label for="effects-volume">EFFECTS VOLUME <span>{{ state.sound.volume * 100 | number:'1.0-0' }}%</span></label>
+  <input id="effects-volume" aria-label="Sound effects volume" type="range" min="0" max="100" step="1" [value]="state.sound.volume * 100" (input)="effectsVolumeChanged.emit($event)">
+  @if (state.effectsError) { <p role="status" class="danger-text">{{ state.effectsError }}</p> }
+  <small>Muting effects also silences audible warnings. HUD warnings remain active.</small>
+  <small>Plays during flight. Pauses with the simulation.</small>
+  @if (state.audioSettingsError) { <p role="status" class="danger-text">{{ state.audioSettingsError }}</p> }
+</section>

@@ -1,0 +1,84 @@
+<section class="dialog briefing" role="dialog" aria-modal="true" aria-labelledby="briefing-title">
+  <div class="dialog-top"><span class="eyebrow"><span class="live-dot"></span> FLIGHT OPERATIONS / NORTHSTAR</span><span class="app-version" aria-label="App version">v{{ deck.version }}</span></div>
+  <div class="briefing-title"><div><h1 id="briefing-title">Own the <em>sky.</em></h1><p>One pilot. Open airspace. No second chances.</p></div><app-aircraft-preview class="briefing-jet" [airframe]="deck.selectedAirframe" /></div>
+  <div class="section-label"><span>SELECT YOUR AIRCRAFT</span></div>
+  <div class="aircraft-options">
+    @for (airframe of deck.airframes; track airframe.id) {
+      <button [class.chosen]="deck.selectedAirframe === airframe" [attr.aria-pressed]="deck.selectedAirframe === airframe" (click)="deck.selectedAirframe = airframe">{{ airframe.label }}</button>
+    }
+  </div>
+  <p class="aircraft-description">{{ deck.selectedAirframe.description }}</p>
+  <div class="section-label"><span>SELECT YOUR SORTIE</span><span>{{ deck.selectedAirframe.name }}</span></div>
+  <div class="scenario-grid">
+    <button class="scenario-card" [class.chosen]="deck.scenario === 'training'" (click)="deck.scenario = 'training'"><span class="card-number">01 <small>ORIENTATION</small></span><span class="card-symbol">◎</span><strong>Flight school</strong><p>Learn the aircraft. Fly the pattern. Make it home.</p><span class="card-footer">TRAINING DRONES <b>12 STEPS ↗</b></span></button>
+    <button class="scenario-card" [class.chosen]="deck.scenario === 'intercept'" (click)="deck.scenario = 'intercept'"><span class="card-number">02 <small>STANDARD</small></span><span class="card-symbol">⌖</span><strong>Coastal intercept</strong><p>Three bandits inbound. Intercept and secure the airspace.</p><span class="card-footer">3 HOSTILES <b>AIR TO AIR ↗</b></span></button>
+    <button class="scenario-card" [class.chosen]="deck.scenario === 'furball'" (click)="deck.scenario = 'furball'"><span class="card-number">03 <small>HIGH THREAT</small></span><span class="card-symbol">⋔</span><strong>Overwhelming odds</strong><p>Five agile adversaries. Watch your six. Stay alive.</p><span class="card-footer">5 HOSTILES <b>DOGFIGHT ↗</b></span></button>
+    <button class="scenario-card" [class.chosen]="deck.scenario === 'network'" (click)="deck.scenario = 'network'"><span class="card-number">04 <small>MULTIPLAYER</small></span><span class="card-symbol">⇆</span><strong>Network campaign</strong><p>Fly with everyone in this chat. Team up or fight it out.</p><span class="card-footer">{{ deck.peerList.length }} CONNECTED <b>LIVE ↗</b></span></button>
+  </div>
+  @if (deck.scenario === 'intercept') {
+    <section class="difficulty-panel" aria-label="Coastal intercept difficulty">
+      <div class="segmented" role="group" aria-label="Difficulty level"><span>DIFFICULTY LEVEL</span>
+        <button [class.chosen]="deck.interceptDifficulty === 'easy'" [attr.aria-pressed]="deck.interceptDifficulty === 'easy'" (click)="deck.interceptDifficulty = 'easy'">EASY</button>
+        <button [class.chosen]="deck.interceptDifficulty === 'medium'" [attr.aria-pressed]="deck.interceptDifficulty === 'medium'" (click)="deck.interceptDifficulty = 'medium'">MEDIUM</button>
+        <button [class.chosen]="deck.interceptDifficulty === 'hard'" [attr.aria-pressed]="deck.interceptDifficulty === 'hard'" (click)="deck.interceptDifficulty = 'hard'">HARD</button>
+      </div>
+      <p class="network-rules">{{ deck.interceptDifficulty === 'easy'
+        ? 'Slow bogeys with sluggish turns and delayed, infrequent attacks.'
+        : deck.interceptDifficulty === 'medium' ? 'Standard bogey speed and deliberate missile attacks.'
+        : 'Faster, more agile bogeys with quicker, more frequent attacks.' }}</p>
+    </section>
+  }
+  @if (deck.scenario === 'network') {
+    <section class="network-panel" aria-label="Network campaign">
+      <div class="network-options">
+        <div class="segmented" role="group" aria-label="Campaign mode"><span>MODE</span>
+          <button [class.chosen]="deck.campaignMode === 'cooperative'" [attr.aria-pressed]="deck.campaignMode === 'cooperative'" (click)="deck.campaignMode = 'cooperative'">CO-OPERATIVE</button>
+          <button [class.chosen]="deck.campaignMode === 'competitive'" [attr.aria-pressed]="deck.campaignMode === 'competitive'" (click)="deck.campaignMode = 'competitive'">COMPETITIVE</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Computer bogeys"><span>BOGEYS</span>
+          @for (count of deck.campaignBogeyOptions; track count) {
+            <button [class.chosen]="deck.campaignBogeys === count" [attr.aria-pressed]="deck.campaignBogeys === count" (click)="deck.campaignBogeys = count">{{ count }}</button>
+          }
+        </div>
+      </div>
+      <p class="network-rules">{{ deck.campaignMode === 'cooperative'
+        ? 'Co-operative: all pilots fight the computer bogeys together. Wingmen cannot be locked and friendly cannon fire does no damage.'
+        : 'Competitive: every pilot for themselves. Lock and shoot any aircraft, players included. Last pilot standing wins.' }}</p>
+      <div class="peer-list" role="list" aria-label="Connected pilots">
+        <span class="peer-heading">CONNECTED PILOTS · {{ deck.peerList.length }}</span>
+        @for (peer of deck.peerList; track peer.addr) {
+          <div class="peer" role="listitem"><span [class]="'peer-dot ' + peer.status"></span><strong>{{ peer.name }}@if (peer.self) { <small>(you)</small> }</strong><span>{{ deck.peerStatus(peer) }}</span></div>
+        }
+      </div>
+      @if (!deck.network.available) {
+        <p class="danger-text" role="status">Realtime networking is unavailable in this host. Network campaigns need a webxdc app with realtime channel support.</p>
+      } @else {
+        <small class="network-hint">Launching sends every pilot in the briefing into your campaign with your settings. Each pilot flies the aircraft they selected.</small>
+      }
+    </section>
+  }
+  <div class="sortie-options">@if (deck.scenario === 'network') { <span class="formation-start">Formation start<small>Airborne · {{ deck.startAltitudeFeet | number }} ft · {{ deck.startSpeedKnots }} kt</small></span> } @else { <label><input type="checkbox" [checked]="deck.runwayStart" (change)="deck.runwayStart = !deck.runwayStart"><span>Start on runway<small>{{ deck.runwayStart ? 'Cold roll · gear and flaps down' : 'Airborne · ' + (deck.startAltitudeFeet | number) + ' ft · ' + deck.startSpeedKnots + ' kt' }}</small></span></label> }<span class="loadout">LOADOUT <b>{{ deck.selectedAirframe.loadout.missiles }} × IR MSL</b><b>{{ deck.selectedAirframe.loadout.rounds }} × 20 MM</b><b>{{ deck.selectedAirframe.loadout.flares }} × FLARE</b></span></div>
+  <section class="pilot-record" aria-label="Pilot career statistics">
+    <div class="section-label"><span>PILOT RECORD · LOCAL</span><span>CAREER TOTALS</span></div>
+    <div class="pilot-record-grid">
+      <div><strong>{{ deck.pilotStats.lessons | number }}</strong><span>LESSONS</span></div>
+      <div><strong>{{ deck.pilotStats.graduations | number }}</strong><span>GRADUATIONS</span></div>
+      <div><strong>{{ deck.pilotStats.missions | number }}</strong><span>MISSIONS</span></div>
+      <div><strong>{{ deck.pilotStats.kills | number }}</strong><span>KILLS</span></div>
+      <div><strong>{{ deck.pilotStats.shotDown | number }}</strong><span>SHOT DOWN</span></div>
+      <div title="Highest sortie score: 1,000 points per kill, plus 500 for landing"><strong>{{ deck.best | number }}</strong><span>PERSONAL BEST</span></div>
+    </div>
+    @if (deck.confirmClearPilotRecord) {
+      <div class="pilot-record-actions" role="group" aria-label="Confirm clearing pilot record">
+        <span>Clear all career totals and personal best? This cannot be undone.</span>
+        <button type="button" (click)="deck.clearPilotRecord()">CONFIRM CLEAR</button>
+        <button type="button" (click)="deck.confirmClearPilotRecord = false">CANCEL</button>
+      </div>
+    } @else {
+      <div class="pilot-record-actions"><button type="button" (click)="deck.confirmClearPilotRecord = true">CLEAR PILOT RECORD</button></div>
+    }
+    @if (deck.pilotStatsError) { <p role="status" class="danger-text">{{ deck.pilotStatsError }}</p> }
+  </section>
+  <div class="briefing-footer"><button class="text-button" (click)="deck.showHelp()">FLIGHT MANUAL <span>↗</span></button><div class="launch-actions">@if (deck.started) { <button (click)="deck.resume()">RESUME</button> }<button class="primary-button" (click)="deck.start()" [disabled]="deck.scenario === 'network' && !deck.network.available">{{ deck.scenario === 'network' ? 'LAUNCH CAMPAIGN' : 'LAUNCH SORTIE' }} <span>→</span></button></div></div>
+  <p class="briefing-note">PROCEDURAL WORLD · SIX DEGREES OF FREEDOM · DESKTOP + TOUCH</p>
+</section>

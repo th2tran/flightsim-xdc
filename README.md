@@ -16,6 +16,19 @@ npm start
 
 ```sh
 npm test             # flight dynamics, landing states, and combat regression tests
+npm run test:diagnostics-panel:coverage  # enforce 100% component coverage
+npm run test:flight-deck:coverage       # enforce 100% component TypeScript coverage
+npm run test:hud:coverage               # enforce 100% HUD component TypeScript coverage
+npm run test:throttle-panel:coverage    # enforce 100% throttle panel TypeScript coverage
+npm run test:radar-panel:coverage       # enforce 100% radar panel TypeScript coverage
+npm run test:touch-controls:coverage     # enforce 100% touch controls TypeScript coverage
+npm run test:flight-manual:coverage      # enforce 100% flight manual TypeScript coverage
+npm run test:briefing:coverage           # enforce 100% briefing component TypeScript coverage
+npm run test:audio-settings:coverage     # enforce 100% audio settings component TypeScript coverage
+npm run test:flight-dialogs:coverage     # enforce 100% flight dialogs component TypeScript coverage
+npm run test:configuration-controls:coverage # enforce 100% configuration controls TypeScript coverage
+npm run test:target-panel:coverage       # enforce 100% target panel TypeScript coverage
+npm run test:combat-controls:coverage    # enforce 100% combat controls TypeScript coverage
 npm run typecheck
 npm run build        # optimized Angular build + verified ZIP-format .xdc package
 ```
@@ -107,6 +120,18 @@ Takeoff/landing states are `parked → takeoff → airborne → landed`, with re
 
 ## Project layout
 
+- `src/app/flight-deck.component.ts` and `.html`: standalone flight deck view backed by the application controller.
+- `src/app/hud.component.ts` and `.html`: standalone primary flight display and target markers.
+- `src/app/throttle-panel.component.ts` and `.html`: engine throttle and fuel display.
+- `src/app/radar-panel.component.ts` and `.html`: tactical radar, range controls, and contact indicators.
+- `src/app/touch-flight-controls.component.ts` and `.html`: touch stick, rudder and target controls.
+- `src/app/flight-manual.component.ts` and `.html`: in-game flight manual dialog.
+- `src/app/briefing.component.ts` and `.html`: aircraft and mission selection briefing.
+- `src/app/audio-settings.component.ts` and `.html`: music and sound effect settings panel.
+- `src/app/flight-dialogs.component.ts` and `.html`: modal backdrop and flight dialog selection.
+- `src/app/configuration-controls.component.ts` and `.html`: gear, flaps, and brake controls.
+- `src/app/target-panel.component.ts` and `.html`: target tracking and lock status.
+- `src/app/combat-controls.component.ts` and `.html`: airframe status, weapons, and kill counter.
 - `src/app/sim/flight.ts`: aircraft physics, control mapping, terrain and runway logic.
 - `src/app/sim/scenery.ts`: procedural terrain shading, trees, sky dome and clouds (visual only).
 - `src/app/sim/autopilot.ts`: physics-driven hold, wings-level/stall recovery, automatic departure, return navigation, approach, flare, rollout and go-around.

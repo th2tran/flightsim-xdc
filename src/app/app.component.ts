@@ -1,5 +1,4 @@
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, HostListener, NgZone, OnDestroy, ViewChild } from '@angular/core';
-import { DecimalPipe, UpperCasePipe } from '@angular/common';
+import { AfterViewInit, ChangeDetectorRef, Component, HostListener, NgZone, OnDestroy, ViewChild } from '@angular/core';
 import { Aircraft, clamp, Scenario, STEP, terrainHeight } from './sim/flight';
 import { compressionBlocker, TIME_SCALES } from './sim/time-compression';
 import { VERSION } from '../../version.js';
@@ -14,7 +13,8 @@ import { FlightInstructor } from './sim/guidance';
 import { FlyByWire } from './sim/fly-by-wire';
 import { keyboardResponse, stickResponse } from './sim/controls';
 import { AIRFRAMES, metresToFeet, msToKnots } from './sim/airframes';
-import { AircraftPreviewComponent } from './aircraft-preview.component';
+import { FlightDeckComponent } from './flight-deck.component';
+import { DiagnosticsPanelComponent } from './diagnostics-panel.component';
 import { Vector3 } from 'three';
 import { ConsoleDiagnostics, keyboardEventTiming } from './diagnostics';
 
@@ -31,11 +31,12 @@ function isStatCount(value: unknown): value is number {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [DecimalPipe, UpperCasePipe, AircraftPreviewComponent],
+  imports: [FlightDeckComponent, DiagnosticsPanelComponent],
   templateUrl: './app.component.html',
 })
 export class AppComponent implements AfterViewInit, OnDestroy {
-  @ViewChild('world', { static: true }) canvas!: ElementRef<HTMLCanvasElement>;
+  @ViewChild(FlightDeckComponent, { static: true }) flightDeck!: FlightDeckComponent;
+  @ViewChild(DiagnosticsPanelComponent) diagnosticsPanel?: DiagnosticsPanelComponent;
   aircraft = new Aircraft();
   combat = new Combat();
   graphics?: FlightRenderer;
@@ -128,7 +129,6 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private rudderElement: HTMLElement | null = null;
   private gunPointer: number | null = null;
   readonly diagnostics = new ConsoleDiagnostics();
-  diagnosticsPanel = false;
   diagnostics3dEnabled = true;
   private diagnosticsTimer: ReturnType<typeof setInterval> | null = null;
   private frameCount = 0;
@@ -160,11 +160,11 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         this.frameCount = this.physicsCount = 0;
         this.frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
         this.repeatedKeys = {};
-        if (this.diagnosticsPanel) this.changes.detectChanges();
+        if (this.diagnosticsPanel?.open) this.changes.detectChanges();
       }, 1000);
     });
     try {
-      this.graphics = new FlightRenderer(this.canvas.nativeElement, () => {
+      this.graphics = new FlightRenderer(this.flightDeck.canvas.nativeElement, () => {
         this.paused = true;
         this.releaseControls();
         this.error = 'The graphics context was lost. Reopen the app to restore the renderer.';
@@ -197,17 +197,6 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       activeElement: document.activeElement?.tagName,
       pitchInput: this.stickKnobY, rollInput: this.stickKnobX,
     };
-  }
-
-  downloadDiagnostics(): void {
-    const url = URL.createObjectURL(new Blob([this.diagnostics.text], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'machstrike-diagnostics.log';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   toggleDiagnosticRendering(): void {

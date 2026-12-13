@@ -1,0 +1,6 @@
+<div class="panel target-panel">
+  <div class="panel-heading"><span>TARGET TRACK</span><button (click)="targetRequested.emit()" aria-label="Cycle target">NEXT ↗</button></div>
+  <strong>{{ deck.combat.target ? 'BANDIT ' + deck.combat.target.id : 'NO CONTACT' }}<span>{{ deck.targetRange }} <small>KM</small></span></strong>
+  <div class="lock-bar"><span [style.width.%]="deck.combat.lock * 100"></span></div>
+  <div class="target-meta"><span>{{ deck.combat.lock >= 1 ? '● LOCK ACQUIRED' : deck.combat.lock > 0 ? 'ACQUIRING...' : 'SEARCH' }}</span><span>{{ deck.targetBearing }}</span></div>
+</div>
