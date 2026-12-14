@@ -1,0 +1,95 @@
+{
+  "intercept.wav": {
+    "line": "COMMAND: Viper 1-1, command. Three unknowns crossing the coast, bearing zero-nine-zero. Turn east and investigate.",
+    "voice": "am_michael",
+    "sha256": "11d2ae4b2e985ecd44525973b40ccd0a5a8acc77fc9bdfbb6ef5d9088d720ec8"
+  },
+  "acknowledge.wav": {
+    "line": "VIPER 1-1: Copy, Command. Turning east and climbing to angels fifteen.",
+    "voice": "af_heart",
+    "sha256": "bfb16b1a5990891c8a018c0ac568ac20246a56872fa5841e4b79a04442e20861"
+  },
+  "engage.wav": {
+    "line": "COMMAND: Radar confirms hostile tracks. You are cleared to engage.",
+    "voice": "am_michael",
+    "sha256": "370bb940057d6b915248fb6b399a02950e867ee077c9478fdf8d8dc522225ac1"
+  },
+  "splash-0.wav": {
+    "line": "VIPER 1-1: Splash one. 0 hostiles remaining.",
+    "voice": "af_heart",
+    "sha256": "69728715bc1f307f767ecc025caee0c01d4f2de9f738f5de665dc9757a22e466"
+  },
+  "splash-1.wav": {
+    "line": "VIPER 1-1: Splash one. 1 hostile remaining.",
+    "voice": "af_heart",
+    "sha256": "ed7901f9fb51c56a73da8e08f6f7e5c8a3268641877c16ecaa735a3fd73f602b"
+  },
+  "splash-2.wav": {
+    "line": "VIPER 1-1: Splash one. 2 hostiles remaining.",
+    "voice": "af_heart",
+    "sha256": "978c0e8dae44efe03b22d44cd1bbce43025a87d4aad3cae0eea37fc93b2ad8dc"
+  },
+  "splash-3.wav": {
+    "line": "VIPER 1-1: Splash one. 3 hostiles remaining.",
+    "voice": "af_heart",
+    "sha256": "f7c6289a79159c0fe0bd5d7fb777384d58409c62aa1f853b95e50605eb8c964d"
+  },
+  "confirmed.wav": {
+    "line": "WINGMAN: Splash confirmed. Keep your eyes open.",
+    "voice": "am_fenrir",
+    "sha256": "e15363d54dbcb5efd90272b4ee13e87b5afbe73211078819c0e610cbacd86515"
+  },
+  "missile.wav": {
+    "line": "WINGMAN: Missile inbound! Break and deploy flares!",
+    "voice": "am_fenrir",
+    "sha256": "aec70c5de7bbb4059c8282bd354924d333750529944319c6e905ba77ba1ea8ca"
+  },
+  "clear.wav": {
+    "line": "WINGMAN: Missile no longer tracking you.",
+    "voice": "am_fenrir",
+    "sha256": "f98e0dc1113f4c8b4f4f8da15d3e3c4f20cfc778cc2eb5961f07f5295b92e4a0"
+  },
+  "secure.wav": {
+    "line": "COMMAND: All hostile tracks down. Airspace secure. Return to base.",
+    "voice": "am_michael",
+    "sha256": "7baf5c1a92fe29aebeefaeeb010126b00cb7e301cbbcd1a3edd9ec573db56fa7"
+  },
+  "return.wav": {
+    "line": "VIPER 1-1: Copy, returning to base. Viper 1-1.",
+    "voice": "af_heart",
+    "sha256": "3f65bb820406c1b603719b97979e98573878285bc623260f40354ecceaab3b71"
+  },
+  "welcome_back.wav": {
+    "line": "COMMAND: Congratulations and welcome back!",
+    "voice": "am_michael",
+    "sha256": "d7526c440399b0e0bb9c0a071a7aa90a74685999a65ca8357fdf22270649e865"
+  },
+  "patrol.wav": {
+    "line": "COMMAND: Viper 1-1, command. Stay alert and monitor your radar.",
+    "voice": "am_michael",
+    "sha256": "c7f86486d26fd7c7374e04cc475a63ed4d72775000d74431184fd5f19b0d043c"
+  },
+  "ready.wav": {
+    "line": "VIPER 1-1: Copy, Command. Standing by.",
+    "voice": "af_heart",
+    "sha256": "2d1079ca1d050f3fc1916347752302f9773edb448cfd086f58e563d6befadb42"
+  },
+  "splash.wav": {
+    "line": "VIPER 1-1: Splash one. Target destroyed.",
+    "voice": "af_heart",
+    "sha256": "fb3334478f9a2db1cc48e88cd4a7ab17b94334098a50b977b4fc8f7bb032f32e"
+  },
+  "victory.wav": {
+    "line": "COMMAND: Viper 1-1, victory confirmed. Return to base.",
+    "voice": "am_michael",
+    "sha256": "b8ac8e431bd1c2fe4a719dddcdd41041c5156a2d6cf448c1b3c19ff9f83ab412"
+  },
+  "we_are_hit.wav": {
+    "line": "VIPER 1-1: We're hit! We're hit!",
+    "voice": "af_heart",
+    "synthesisText": "We're HIT!",
+    "speed": 1.15,
+    "repeatPitch": 1.15,
+    "sha256": "fffe5e0cf778f9812ec02d8e361242c523acfabdfd1a298ef23c09982265aca1"
+  }
+}

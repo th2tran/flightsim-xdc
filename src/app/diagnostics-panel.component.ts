@@ -1,5 +1,5 @@
 import { AfterViewChecked, ChangeDetectionStrategy, Component, DoCheck, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
-import { ConsoleDiagnostics } from './diagnostics';
+import { ConsoleDiagnostics, DIAGNOSTIC_LEVELS, DiagnosticLevel } from './diagnostics';
 
 @Component({
   selector: 'app-diagnostics-panel',
@@ -19,13 +19,16 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
   dock: 'top' | 'right' | 'bottom' | 'left' = 'bottom';
   size = 50;
   readonly dockSides = ['top', 'right', 'bottom', 'left'] as const;
+  readonly levels = DIAGNOSTIC_LEVELS;
+  readonly visibleLevels = new Set<DiagnosticLevel>(DIAGNOSTIC_LEVELS);
+  get filteredText(): string { return this.diagnostics.filteredText(this.visibleLevels); }
   private lastText = '';
   private lastTextarea?: HTMLTextAreaElement;
   private previousScrollTop = 0;
 
   ngDoCheck(): void {
     const textarea = this.logText?.nativeElement;
-    if (!this.autoScroll && textarea && textarea === this.lastTextarea && this.diagnostics.text !== this.lastText) {
+    if (!this.autoScroll && textarea && textarea === this.lastTextarea && this.filteredText !== this.lastText) {
       this.previousScrollTop = textarea.scrollTop;
     }
   }
@@ -36,10 +39,10 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
       this.lastTextarea = undefined;
       return;
     }
-    if (textarea !== this.lastTextarea || this.diagnostics.text !== this.lastText) {
+    if (textarea !== this.lastTextarea || this.filteredText !== this.lastText) {
       if (this.autoScroll) textarea.scrollTop = textarea.scrollHeight;
       else if (textarea === this.lastTextarea) textarea.scrollTop = this.previousScrollTop;
-      this.lastText = this.diagnostics.text;
+      this.lastText = this.filteredText;
       this.lastTextarea = textarea;
     }
   }
@@ -65,8 +68,13 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
 
   toggleRendering(): void { this.renderingToggle.emit(); }
 
+  toggleLevel(level: DiagnosticLevel): void {
+    if (this.visibleLevels.has(level)) this.visibleLevels.delete(level);
+    else this.visibleLevels.add(level);
+  }
+
   download(): void {
-    const url = URL.createObjectURL(new Blob([this.diagnostics.text], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([this.filteredText], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'machstrike-diagnostics.log';

@@ -4,7 +4,7 @@ import { ɵresolveComponentResources as resolveComponentResources } from '@angul
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
 import { readFileSync } from 'node:fs';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConsoleDiagnostics } from './diagnostics';
 import { DiagnosticsPanelComponent } from './diagnostics-panel.component';
 
@@ -26,6 +26,8 @@ describe('diagnostics autoscroll integration', () => {
   });
 
   afterEach(() => {
+    diagnostics.stop();
+    vi.restoreAllMocks();
     fixture.destroy();
     TestBed.resetTestingModule();
   });
@@ -36,6 +38,37 @@ describe('diagnostics autoscroll integration', () => {
     fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
   }
+
+  it('filters displayed and downloadable levels without discarding captured messages', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    diagnostics.start();
+    console.log('normal');
+    console.debug('detail');
+    console.warn('caution');
+    console.error('failure');
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('.diagnostics-toggle')!.click();
+    refresh();
+    const textarea = root.querySelector<HTMLTextAreaElement>('textarea')!;
+    const checkboxes = [...root.querySelectorAll<HTMLInputElement>('[aria-label="Filter log levels"] input')];
+    expect(checkboxes).toHaveLength(4);
+    expect(checkboxes.every(box => box.checked)).toBe(true);
+    checkboxes[0].click();
+    checkboxes[1].click();
+    checkboxes[2].click();
+    refresh();
+    expect(textarea.value).toContain('ERROR failure');
+    expect(textarea.value).not.toContain('normal');
+    expect(textarea.value).not.toContain('detail');
+    expect(textarea.value).not.toContain('caution');
+    expect(fixture.componentInstance.filteredText).toBe(textarea.value);
+    checkboxes[0].click();
+    refresh();
+    expect(textarea.value).toContain('normal');
+  });
 
   it('docks on every side, resizes and retains layout when reopened', () => {
     const root: HTMLElement = fixture.nativeElement;

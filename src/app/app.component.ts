@@ -7,6 +7,8 @@ import { CAMPAIGN_BOGEYS, CAMPAIGN_ORIGIN, campaignBogeyCount, CampaignMode, Cam
 import { FlightRenderer, ScreenTarget } from './sim/renderer';
 import { FlightMusic, isMusicCueId, MUSIC_CUES } from './sim/music';
 import { FlightSound } from './sim/sound';
+import { RadioVoice } from './sim/radio-voice';
+import { RADIO_CLIPS, splashLine } from './sim/radio-clips';
 import { flightWarning, WARNING_LABELS } from './sim/warnings';
 import { Autopilot } from './sim/autopilot';
 import { FlightInstructor } from './sim/guidance';
@@ -23,6 +25,21 @@ const DIRECTIONAL_KEYS = [
   [['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD']],
   [['KeyQ'], ['KeyE']],
 ];
+
+const INTERCEPT_RADIO_SCRIPT = [
+  { at: 0.75, line: RADIO_CLIPS.intercept.line },
+  { at: 4.5, line: RADIO_CLIPS.acknowledge.line },
+  { at: 8.5, line: RADIO_CLIPS.engage.line },
+] as const;
+const COMBAT_RADIO_SCRIPT = [
+  { at: 0.75, line: RADIO_CLIPS.patrol.line },
+  { at: 4.5, line: RADIO_CLIPS.ready.line },
+] as const;
+const NETWORK_RADIO_SCRIPT = [
+  { at: 8.5, line: RADIO_CLIPS.patrol.line },
+  { at: 12.5, line: RADIO_CLIPS.ready.line },
+] as const;
+const WINGMAN_MISSILE_CLEAR = RADIO_CLIPS.clear.line;
 
 function isStatCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -95,6 +112,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   audioPanel = false;
   audioError = '';
   effectsError = '';
+  radioError = '';
   audioSettingsError = '';
   readonly musicCues = MUSIC_CUES;
   get musicDescription(): string {
@@ -103,6 +121,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly sound = new FlightSound((error: unknown) => {
     console.warn('Flight sound effects unavailable', error);
     this.effectsError = 'Sound effects are unavailable in this host. Visual warnings remain active.';
+    this.changes.detectChanges();
+  });
+  private readonly radioVoice = new RadioVoice(this.sound, message => {
+    this.radioError = message;
     this.changes.detectChanges();
   });
   readonly music = new FlightMusic((error: unknown) => {
@@ -118,6 +140,14 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   get timeScale(): number { return TIME_SCALES[this.timeScaleIndex]; }
   private lastUi = 0;
   private lastCombatExplosionId = 0;
+  private lastPlayerStrikeId = 0;
+  private crashRadioTimer: ReturnType<typeof setTimeout> | null = null;
+  private radioScriptIndex = 0;
+  private readonly radioQueue: string[] = [];
+  private radioNextAt = 0;
+  private radioKills = 0;
+  private radioIncoming = false;
+  private radioComplete = false;
   private welcomeTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly missileRadarHistory = new Map<number, Vector3[]>();
   private keys = new Set<string>();
@@ -156,7 +186,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       let lastSnapshotAt = performance.now();
       this.diagnosticsTimer = setInterval(() => {
         const snapshotAt = performance.now();
-        if (this.diagnostics.active) console.log('[flight snapshot]', this.inputSnapshot(), {
+        if (this.diagnostics.active) console.debug('[flight snapshot]', this.inputSnapshot(), {
           snapshotIntervalMs: snapshotAt - lastSnapshotAt,
           lastKeyboardEvent: this.lastKeyboardEvent,
           frames: this.frameCount, physicsSteps: this.physicsCount,
@@ -224,7 +254,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       const repeats = this.repeatedKeys[event.code];
       repeats.outcomes[outcome] = (repeats.outcomes[outcome] ?? 0) + 1;
       repeats.lastEvent = details;
-    } else console.log('[keyboard outcome]', details);
+    } else console.debug('[keyboard outcome]', details);
   }
 
   toggleDiagnosticRendering(): void {
@@ -348,10 +378,12 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   private beginSortie(session: CampaignSession | null): void {
     this.recordPilotStats();
+    this.clearCrashRadio();
     if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
     this.welcomeTimer = null;
     this.welcomingBack = false;
     this.sound.stopCrash();
+    this.radioVoice.stop();
     this.releaseControls();
     this.aircraft.airframe = this.selectedAirframe;
     this.aircraft.reset(this.runwayStart && !session);
@@ -366,6 +398,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       bogeys: session.bogeys, origin: CAMPAIGN_ORIGIN,
       network: { authority: session.host === this.network.self.addr, competitive: session.mode === 'competitive' },
     } : undefined, this.interceptDifficulty);
+    this.lastPlayerStrikeId = 0;
+    this.radioScriptIndex = 0;
+    this.radioQueue.length = 0;
+    this.radioNextAt = 0;
+    this.radioKills = 0;
+    this.radioIncoming = false;
+    this.radioComplete = false;
     this.recordedLessons = this.recordedKills = 0;
     this.recordedGraduation = this.recordedMission = this.recordedShotDown = false;
     this.bestScoreBaseline = 0;
@@ -376,17 +415,20 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.accumulator = 0;
     this.music.activate();
     this.sound.activate();
+    if (this.activeScenario !== 'training' && this.sound.enabled) this.radioVoice.prepare();
   }
 
   resume(): void { this.menu = this.help = this.paused = false; this.accumulator = 0; this.music.activate(); this.sound.activate(); }
   toggleEffects(): void {
     this.sound.enabled = !this.sound.enabled;
-    if (!this.sound.enabled) this.sound.stopCrash();
+    if (!this.sound.enabled) { this.clearCrashRadio(); this.sound.stopCrash(); this.radioVoice.stop(); }
     if (this.sound.enabled) this.sound.activate();
-    this.sound.setPlaying(this.running);
+    this.sound.setPlaying(this.running, this.welcomingBack && !this.menu && !this.help && !this.paused && !this.error);
   }
   setEffectsVolume(event: Event): void {
     this.sound.setVolume(Number((event.target as HTMLInputElement).value) / 100);
+    this.clearCrashRadio();
+    this.radioVoice.stop();
     this.saveAudioSettings();
   }
   toggleMusic(): void {
@@ -572,9 +614,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     }
     this.autopilot[field] = Math.round(value);
   }
-  openMenu(): void { this.releaseControls(); this.sound.stopCrash(); this.menu = true; }
-  togglePause(): void { if (!this.started || this.menu || this.help) return; this.paused = !this.paused; this.releaseControls(); }
-  showHelp(): void { this.releaseControls(); this.sound.stopCrash(); this.help = true; }
+  openMenu(): void { this.clearCrashRadio(); this.releaseControls(); this.sound.stopCrash(); this.radioVoice.stop(); this.menu = true; }
+  togglePause(): void { if (!this.started || this.menu || this.help) return; this.paused = !this.paused; if (this.paused) this.radioVoice.stop(); this.releaseControls(); }
+  showHelp(): void { this.clearCrashRadio(); this.releaseControls(); this.sound.stopCrash(); this.radioVoice.stop(); this.help = true; }
   setThrottle(event: Event): void { this.disconnectAutopilot('Autopilot disconnected: manual throttle override.'); this.aircraft.controls.throttle = Number((event.target as HTMLInputElement).value) / 100; }
   toggleGear(): void {
     if (this.aircraft.phase !== 'airborne') { this.combat.notify('Landing gear locked while on ground'); return; }
@@ -613,10 +655,17 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       this.accumulator += dt * this.timeScale;
       while (this.accumulator >= STEP) {
         this.physicsCount++;
+        const wasRunning = this.running;
         this.updateControls(STEP);
         this.aircraft.step(STEP);
         const roundsBefore = this.combat.rounds;
         this.combat.step(STEP, this.aircraft);
+        this.updateCombatRadio();
+        for (const strike of this.combat.strikes) {
+          if (strike.target !== 'player' || strike.id <= this.lastPlayerStrikeId) continue;
+          this.lastPlayerStrikeId = strike.id;
+          if (wasRunning) this.announceMissileHit();
+        }
         for (const explosion of this.combat.explosions) {
           if (explosion.id <= this.lastCombatExplosionId) continue;
           this.lastCombatExplosionId = explosion.id;
@@ -637,18 +686,21 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         }
         if (this.aircraft.phase === 'crashed') {
           this.autopilot.disengage();
+          if (this.crashRadioTimer === null) this.radioVoice.stop();
           this.sound.playCrash();
           this.accumulator = 0;
           break;
         }
       }
     } else this.accumulator = 0;
+    if (!this.running && !this.welcomingBack && this.crashRadioTimer === null) this.radioVoice.stop();
     if (this.aircraft.phase === 'crashed' && dt > 0) this.combat.step(dt, this.aircraft);
     this.updateNetworkStatus();
     this.network.tick(timestamp / 1000, this.aircraft, this.combat);
     this.recordPilotStats();
     this.completeLanding();
-    this.sound.setPlaying(this.running);
+    this.sound.setPlaying(this.running, (this.welcomingBack || this.crashRadioTimer !== null)
+      && !this.menu && !this.help && !this.paused && !this.error);
     this.sound.update(this.aircraft, this.combat.incoming);
     const renderStart = this.diagnostics.active ? performance.now() : 0;
     if (this.graphics && !this.error && this.diagnostics3dEnabled) {
@@ -673,15 +725,97 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.animation = requestAnimationFrame(this.frame);
   };
 
+  private clearCrashRadio(): void {
+    if (this.crashRadioTimer !== null) clearTimeout(this.crashRadioTimer);
+    this.crashRadioTimer = null;
+  }
+
+  private announceMissileHit(): void {
+    this.radioVoice.stop();
+    this.radioQueue.splice(0, this.radioQueue.length, ...this.radioQueue.filter(line => line !== WINGMAN_MISSILE_CLEAR));
+    this.radioNextAt = this.combat.time + 4;
+    this.combat.notify(RADIO_CLIPS.hit.line, 4);
+    if (!this.sound.enabled || this.sound.volume <= 0) return;
+    if (this.aircraft.phase === 'crashed') {
+      this.clearCrashRadio();
+      this.sound.setPlaying(false, true);
+      this.crashRadioTimer = setTimeout(() => {
+        this.crashRadioTimer = null;
+        this.radioVoice.stop();
+      }, 5000);
+    }
+    this.radioVoice.speak(RADIO_CLIPS.hit.line, this.sound.volume);
+  }
+
+  private updateCombatRadio(): void {
+    if (this.activeScenario === 'training' || !this.running) return;
+    const script = this.activeScenario === 'intercept' ? INTERCEPT_RADIO_SCRIPT
+      : this.activeScenario === 'network' ? NETWORK_RADIO_SCRIPT : COMBAT_RADIO_SCRIPT;
+
+    while ((!this.combat.complete || this.activeScenario === 'intercept') && this.radioScriptIndex < script.length
+      && this.combat.time >= script[this.radioScriptIndex].at) {
+      this.radioQueue.push(script[this.radioScriptIndex].line);
+      this.radioScriptIndex++;
+    }
+
+    while (this.radioKills < this.combat.kills) {
+      this.radioKills++;
+      if (!this.combat.complete) {
+        this.radioQueue.push(
+          this.activeScenario === 'intercept' ? splashLine(this.combat.hostiles.length) : RADIO_CLIPS.splash.line,
+          RADIO_CLIPS.confirmed.line,
+        );
+      }
+    }
+
+    const incoming = this.combat.incoming > 0;
+    if (incoming && !this.radioIncoming) {
+      const clearIndex = this.radioQueue.indexOf(WINGMAN_MISSILE_CLEAR);
+      if (clearIndex !== -1) this.radioQueue.splice(clearIndex, 1);
+      const warning = RADIO_CLIPS.missile.line;
+      this.radioVoice.stop();
+      this.combat.notify(warning, 4);
+      if (this.running && this.sound.enabled && this.sound.volume > 0) this.radioVoice.speak(warning, this.sound.volume);
+      this.radioNextAt = this.combat.time + 4;
+    } else if (!incoming && this.radioIncoming) {
+      this.radioQueue.push(WINGMAN_MISSILE_CLEAR);
+    }
+    this.radioIncoming = incoming;
+
+    if (this.combat.complete && !this.radioComplete) {
+      if (this.activeScenario !== 'intercept') {
+        this.radioQueue.splice(0, this.radioQueue.length,
+          ...this.radioQueue.filter(line => !script.some(entry => entry.line === line)));
+      }
+      this.radioQueue.push(
+        this.combat.network?.competitive ? RADIO_CLIPS.victory.line : RADIO_CLIPS.secure.line,
+        RADIO_CLIPS.return.line,
+      );
+      this.radioComplete = true;
+    }
+
+    if (this.radioQueue.length && this.combat.time >= this.radioNextAt) {
+      const line = this.radioQueue.shift();
+      if (line) {
+        this.combat.notify(line, 4);
+        if (this.running && this.sound.enabled && this.sound.volume > 0) this.radioVoice.speak(line, this.sound.volume);
+        this.radioNextAt = this.combat.time + 3.5;
+      }
+    }
+  }
+
   private completeLanding(): boolean {
     if (!this.running || this.aircraft.phase !== 'landed'
       || !(this.activeScenario === 'training' ? this.instructor.graduated : this.combat.complete)) return false;
     this.persistResult();
     this.releaseControls();
+    this.radioVoice.stop();
     this.autopilot.disengage();
     this.network.leave();
     this.started = false;
     this.welcomingBack = true;
+    this.sound.setPlaying(false, true);
+    if (this.sound.enabled && this.sound.volume > 0) this.radioVoice.speak(RADIO_CLIPS.welcome.line, this.sound.volume);
     this.changes.detectChanges();
     this.welcomeTimer = setTimeout(() => {
       this.welcomeTimer = null;
@@ -791,7 +925,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       repeats.count++;
       repeats.lastTimestampMs = event.timeStamp;
     }
-    if (this.diagnostics.active && !event.repeat) console.log('[keydown]', {
+    if (this.diagnostics.active && !event.repeat) console.debug('[keydown]', {
       ...keyboardEventTiming(event), trusted: event.isTrusted,
       key: event.key, code: event.code, repeat: event.repeat,
       alt: event.altKey, meta: event.metaKey, shift: event.shiftKey, ctrl: event.ctrlKey,
@@ -805,13 +939,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] input focused');
+      if (this.diagnostics.active && !event.repeat) console.debug('[keydown ignored] input focused');
       this.recordKeyboardOutcome(event, 'input focused');
       return;
     }
     const flightKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'Space', 'KeyB', 'KeyM', 'KeyF', 'KeyG', 'KeyL', 'KeyV', 'KeyP', 'KeyH', 'KeyR', 'KeyT', 'KeyZ', 'BracketLeft', 'BracketRight', 'Backslash', 'Comma', 'Period', 'Tab', 'Escape'];
     if (!flightKeys.includes(event.code)) {
-      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] unrecognized code', event.code);
+      if (this.diagnostics.active && !event.repeat) console.debug('[keydown ignored] unrecognized code', event.code);
       this.recordKeyboardOutcome(event, 'unrecognized code');
       return;
     }
@@ -819,7 +953,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (event.code === 'Escape' && !event.repeat) { if (this.help) this.help = false; else if (this.menu && this.started) this.resume(); else this.togglePause(); this.recordKeyboardOutcome(event, 'menu shortcut'); return; }
     if (event.code === 'KeyP' && !event.repeat) { this.togglePause(); this.recordKeyboardOutcome(event, 'pause shortcut'); return; }
     if (!this.running) {
-      if (this.diagnostics.active && !event.repeat) console.log('[keydown ignored] flight not running');
+      if (this.diagnostics.active && !event.repeat) console.debug('[keydown ignored] flight not running');
       this.recordKeyboardOutcome(event, 'flight not running');
       return;
     }
@@ -839,7 +973,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     }
     this.keys.add(event.code);
     this.recordKeyboardOutcome(event, 'accepted');
-    if (this.diagnostics.active && !event.repeat) console.log('[keydown accepted]', event.code, [...this.keys]);
+    if (this.diagnostics.active && !event.repeat) console.debug('[keydown accepted]', event.code, [...this.keys]);
     if (event.repeat) return;
     switch (event.code) {
       case 'KeyM': this.launch(); break;
@@ -866,7 +1000,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keyup', ['$event'])
   keyUp(event: KeyboardEvent): void {
-    if (this.diagnostics.active) console.log('[keyup received]', {
+    if (this.diagnostics.active) console.debug('[keyup received]', {
       ...keyboardEventTiming(event), trusted: event.isTrusted,
       key: event.key, code: event.code, repeat: event.repeat,
     }, this.inputSnapshot());
@@ -878,7 +1012,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       ...keyboardEventTiming(event), key: event.key, code: event.code, outcome: 'keyup',
       keys: [...this.keys], rollInput: this.stickKnobX, appliedRoll: this.aircraft.controls.roll,
     };
-    if (this.diagnostics.active) console.log('[keyup]', { key: event.key, code: event.code }, [...this.keys]);
+    if (this.diagnostics.active) console.debug('[keyup]', { key: event.key, code: event.code }, [...this.keys]);
   }
   private syncModifiers(event: KeyboardEvent): void {
     if (!event.shiftKey) { this.keys.delete('ShiftLeft'); this.keys.delete('ShiftRight'); }
@@ -952,9 +1086,11 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.aircraft.controls.brake = this.combat.firing = false;
   }
   ngOnDestroy(): void {
+    this.clearCrashRadio();
     if (this.diagnosticsTimer !== null) clearInterval(this.diagnosticsTimer);
     this.diagnostics.stop();
     if (this.welcomeTimer !== null) clearTimeout(this.welcomeTimer);
+    this.radioVoice.dispose();
     this.network.dispose(); cancelAnimationFrame(this.animation); this.graphics?.dispose(); this.music.dispose(); this.sound.dispose();
   }
 }

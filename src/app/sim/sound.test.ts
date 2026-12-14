@@ -129,6 +129,7 @@ function audioHarness() {
       const data = new Float32Array(length);
       return { getChannelData: () => data };
     },
+    decodeAudioData: vi.fn(async () => ({ duration: 2 })),
     resume: vi.fn(async () => { context.state = 'running'; }),
     suspend: vi.fn(async () => { context.state = 'suspended'; }),
     close: vi.fn(async () => { context.state = 'closed'; }),
@@ -139,6 +140,49 @@ function audioHarness() {
 }
 
 describe('sound effects lifecycle', () => {
+  it('plays radio during the welcome while stopping other effects, then suspends', async () => {
+    const { context, sources } = audioHarness();
+    const sound = new FlightSound(vi.fn());
+    sound.activate();
+    sound.setPlaying(true);
+    await Promise.resolve();
+    sound.update(new Aircraft(), 1);
+    sound.playGun();
+    const gun = sources[sources.length - 1];
+    sound.setPlaying(false, true);
+    expect(gun.stop).toHaveBeenCalledOnce();
+    expect(sound['engine']!.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, context.currentTime, 0.015);
+    const source = await sound.playRadio(new ArrayBuffer(8), () => true, vi.fn());
+    expect(source).toBeTruthy();
+    expect(context.state).toBe('running');
+    sound.setPlaying(false);
+    await vi.waitFor(() => expect(context.state).toBe('suspended'));
+    expect(await sound.playRadio(new ArrayBuffer(8), () => true, vi.fn())).toBeUndefined();
+    sound.dispose();
+  });
+
+  it('plays radio audio through the effects gain and drops stale or paused decodes', async () => {
+    const { context, sources } = audioHarness();
+    const sound = new FlightSound(vi.fn());
+    sound.activate();
+    sound.setPlaying(true);
+    const ended = vi.fn();
+    const source = await sound.playRadio(new ArrayBuffer(8), () => true, ended);
+    expect(source).toBe(sources[1]);
+    expect(sources[1].connect).toHaveBeenCalledWith(sound['master']);
+    expect(sources[1].start).toHaveBeenCalledOnce();
+    (sources[1].onended as (() => void) | null)?.();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(sources[1].disconnect).toHaveBeenCalledOnce();
+
+    expect(await sound.playRadio(new ArrayBuffer(8), () => false, ended)).toBeUndefined();
+    sound.setPlaying(false);
+    expect(await sound.playRadio(new ArrayBuffer(8), () => true, ended)).toBeUndefined();
+    expect(context.decodeAudioData).toHaveBeenCalledTimes(3);
+    expect(sources).toHaveLength(2);
+    sound.dispose();
+  });
+
   it('plays missile impact blasts, reuses their buffer, and cancels them on pause', async () => {
     const { sources } = audioHarness();
     const sound = new FlightSound(vi.fn());

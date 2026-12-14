@@ -137,6 +137,7 @@ export class FlightSound {
   private readonly alarms = new Map<FlightWarning, AudioBuffer>();
   private warning: FlightWarning | null = null;
   private desired = false;
+  private radioOnly = false;
   private changing = false;
   private failed = false;
   private disposed = false;
@@ -193,11 +194,17 @@ export class FlightSound {
     } catch (error: unknown) { this.fail(error); }
   }
 
-  setPlaying(playing: boolean): void {
+  setPlaying(playing: boolean, radioOnly = false): void {
     const desired = playing && this.enabled && !this.failed;
-    if (desired === this.desired) return;
+    radioOnly = radioOnly && this.enabled && !this.failed;
+    if (desired === this.desired && radioOnly === this.radioOnly) return;
     this.desired = desired;
-    if (!desired) { this.changeWarning(null); this.stopWeapons(); }
+    this.radioOnly = radioOnly;
+    if (!desired) {
+      this.changeWarning(null);
+      this.stopWeapons();
+      if (this.context && this.engine) this.engine.gain.setTargetAtTime(0, this.context.currentTime, 0.015);
+    }
     this.reconcile();
   }
 
@@ -233,6 +240,20 @@ export class FlightSound {
 
   playImpact(): void {
     this.playWeapon('impact');
+  }
+
+  async playRadio(data: ArrayBuffer, isCurrent: () => boolean, onEnded: () => void): Promise<AudioBufferSourceNode | undefined> {
+    const context = this.context;
+    const master = this.master;
+    if (!context || !master || this.failed || this.disposed) throw new Error('Sound effects are unavailable');
+    const buffer = await context.decodeAudioData(data);
+    if (!isCurrent() || (!this.desired && !this.radioOnly) || this.failed || this.disposed) return undefined;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(master);
+    source.onended = () => { source.disconnect(); onEnded(); };
+    source.start();
+    return source;
   }
 
   private playWeapon(kind: 'gun' | 'missile' | 'impact'): void {
@@ -320,12 +341,12 @@ export class FlightSound {
   private reconcile(): void {
     const context = this.context;
     if (!context || this.changing || this.failed || this.disposed || context.state === 'closed') return;
-    const play = this.desired || !!this.crash;
+    const play = this.desired || this.radioOnly || !!this.crash;
     if ((context.state === 'running') === play) return;
     this.changing = true;
     void (play ? context.resume() : context.suspend()).then(() => {
       this.changing = false;
-      if ((this.desired || !!this.crash) !== play) this.reconcile();
+      if ((this.desired || this.radioOnly || !!this.crash) !== play) this.reconcile();
     }).catch(error => { this.changing = false; this.fail(error); });
   }
 

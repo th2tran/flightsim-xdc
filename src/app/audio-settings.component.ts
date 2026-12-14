@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
 import type { AppComponent } from './app.component';
 
 export type AudioSettingsState = Pick<AppComponent,
-  'music' | 'sound' | 'musicCues' | 'musicDescription' | 'audioError' | 'effectsError' | 'audioSettingsError'>;
+  'music' | 'sound' | 'musicCues' | 'musicDescription' | 'audioError' | 'effectsError' | 'radioError' | 'audioSettingsError'>;
 
 @Component({
   selector: 'app-audio-settings',

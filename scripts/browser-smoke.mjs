@@ -17,6 +17,8 @@ try {
       window.testAudioContexts = [];
       window.testAudioSources = [];
       window.testAudioOscillators = [];
+      window.testRadioBuffers = [];
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined });
       const NativeContext = window.AudioContext;
       window.AudioContext = class extends NativeContext {
         constructor(...args) {
@@ -32,6 +34,11 @@ try {
           const oscillator = super.createOscillator();
           window.testAudioOscillators.push(oscillator);
           return oscillator;
+        }
+        async decodeAudioData(...args) {
+          const buffer = await super.decodeAudioData(...args);
+          window.testRadioBuffers.push(buffer);
+          return buffer;
         }
       };
     });
@@ -103,8 +110,10 @@ try {
       await page.waitForFunction(() => document.querySelector('canvas.world')?.style.visibility === 'hidden');
       await page.getByRole('button', { name: 'ENABLE 3D' }).click();
       await page.waitForFunction(() => document.querySelector('canvas.world')?.style.visibility === 'visible');
+      await page.getByRole('button', { name: 'FREEZE LOG' }).click();
       await page.getByRole('button', { name: 'CLEAR', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('#diagnostics-panel textarea')?.value === '');
+      await page.getByRole('button', { name: 'RECORD LOG' }).click();
       await page.getByRole('button', { name: 'CLOSE', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.diagnostics-toggle')?.getAttribute('aria-expanded') === 'false');
     }
@@ -270,6 +279,19 @@ try {
     await page.getByRole('button', { name: /Coastal intercept/ }).click();
     await page.getByRole('button', { name: /LAUNCH SORTIE/ }).click();
     await page.waitForFunction(() => document.querySelectorAll('.radar-contact').length === 3);
+    if (!mobile) {
+      await page.waitForFunction(() => window.testRadioBuffers.length > 0
+        && window.testAudioSources.some(source => source.buffer === window.testRadioBuffers[0]), null, { timeout: 20000 });
+      const radio = await page.evaluate(() => {
+        const buffer = window.testRadioBuffers[0];
+        const data = buffer.getChannelData(0);
+        let peak = 0;
+        for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+        return { duration: buffer.duration, peak };
+      });
+      assert.ok(radio.duration > 0.5 && radio.duration < 30 && radio.peak > 0.01,
+        `Bundled speech must produce audible audio without browser voices: ${JSON.stringify(radio)}`);
+    }
     assert.equal(await page.locator('.radar-contact').count(), 3);
     assert.equal(await page.locator('.radar-base').count(), 1, 'Radar must show home base');
     assert.match(await page.locator('.radar-home').innerText(), /HOME\s+\d{3}° · \d+\.\d KM/);

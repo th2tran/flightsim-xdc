@@ -37,6 +37,8 @@ describe('console diagnostics', () => {
 
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     diagnostics = new ConsoleDiagnostics();
@@ -53,11 +55,15 @@ describe('console diagnostics', () => {
     diagnostics.start();
     const state = { keys: ['ArrowUp'] };
     console.log('input', state);
+    console.info('info');
+    console.debug('debug');
     console.warn('warning');
     console.error(new Error('failure'));
     expect(original).toHaveBeenCalledExactlyOnceWith('input', state);
-    expect(diagnostics.text).toMatch(/\d{4}-\d{2}-\d{2}T.* LOG input {"keys":\["ArrowUp"\]}/);
-    expect(diagnostics.text).toContain('WARN warning');
+    expect(diagnostics.text).toMatch(/\d{4}-\d{2}-\d{2}T.* INFO input {"keys":\["ArrowUp"\]}/);
+    expect(diagnostics.text).toContain('INFO info');
+    expect(diagnostics.text).toContain('VERBOSE debug');
+    expect(diagnostics.text).toContain('WARNING warning');
     expect(diagnostics.text).toContain('ERROR Error: failure');
   });
 
@@ -69,10 +75,44 @@ describe('console diagnostics', () => {
     expect(diagnostics.text).toContain('Unable to serialize console argument');
     for (let i = 0; i < 301; i++) console.log(`entry-${i}`);
     expect(diagnostics.text.split('\n')).toHaveLength(300);
-    expect(diagnostics.text).not.toContain('LOG entry-0\n');
-    expect(diagnostics.text).toContain('LOG entry-300');
+    expect(diagnostics.text).not.toContain('INFO entry-0\n');
+    expect(diagnostics.text).toContain('INFO entry-300');
     diagnostics.clear();
     expect(diagnostics.text).toBe('');
+  });
+
+  it('filters complete multiline entries without affecting recorded history', () => {
+    diagnostics.start();
+    console.log('information');
+    console.debug('details\nsecond line');
+    console.warn('warning');
+    console.error(new Error('failure'));
+    const filtered = diagnostics.filteredText(new Set(['verbose', 'error']));
+    expect(filtered).toContain('VERBOSE details\nsecond line');
+    expect(filtered).toContain('ERROR Error: failure');
+    expect(filtered).not.toContain('information');
+    expect(filtered).not.toContain('WARNING warning');
+    expect(diagnostics.filteredText(new Set())).toBe('');
+    expect(diagnostics.text).toContain('information');
+    diagnostics.clear();
+    expect(diagnostics.filteredText(new Set(['error']))).toBe('');
+  });
+
+  it('classifies host send realtime messages as verbose without downgrading warnings or errors', () => {
+    diagnostics.start();
+    console.log('send realtime', { bytes: 42 });
+    console.info('[send realtime]', 'data');
+    console.log('send realtime failed unexpectedly');
+    console.warn('send realtime failed');
+    console.error('send realtime failed');
+    console.log('other send realtime message');
+    const verbose = diagnostics.filteredText(new Set(['verbose']));
+    expect(verbose).toContain('VERBOSE send realtime {"bytes":42}');
+    expect(verbose).toContain('VERBOSE [send realtime] data');
+    expect(verbose).not.toContain('other send realtime message');
+    expect(diagnostics.filteredText(new Set(['warning']))).toContain('WARNING send realtime failed');
+    expect(diagnostics.filteredText(new Set(['error']))).toContain('ERROR send realtime failed');
+    expect(diagnostics.filteredText(new Set(['info']))).toContain('INFO other send realtime message');
   });
 
   it('freezes output, restores the console and resumes without losing history', () => {

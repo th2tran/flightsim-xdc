@@ -100,6 +100,9 @@ describe('audio settings component', () => {
     expect([...root.querySelectorAll('[role="status"]')].map(element => element.textContent)).toEqual(['Effects unavailable', 'Settings unavailable']);
     expect(root.querySelector<HTMLInputElement>('#music-volume')!.disabled).toBe(false);
     expect(root.querySelector<HTMLInputElement>('#effects-volume')!.disabled).toBe(false);
+    app.radioError = 'Radio voice unavailable';
+    refresh();
+    expect(root.textContent).toContain('Radio voice unavailable');
   });
 
   it('emits close and toggle actions without mutating input state', () => {

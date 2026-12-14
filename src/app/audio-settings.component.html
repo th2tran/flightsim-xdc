@@ -15,7 +15,9 @@
   <label for="effects-volume">EFFECTS VOLUME <span>{{ state.sound.volume * 100 | number:'1.0-0' }}%</span></label>
   <input id="effects-volume" aria-label="Sound effects volume" type="range" min="0" max="100" step="1" [value]="state.sound.volume * 100" (input)="effectsVolumeChanged.emit($event)">
   @if (state.effectsError) { <p role="status" class="danger-text">{{ state.effectsError }}</p> }
+  @if (state.radioError) { <p role="status" class="danger-text">{{ state.radioError }}</p> }
   <small>Muting effects also silences audible warnings. HUD warnings remain active.</small>
+  <small>Coastal Intercept uses bundled offline radio voices and the effects volume. Changing volume stops the current transmission.</small>
   <small>Plays during flight. Pauses with the simulation.</small>
   @if (state.audioSettingsError) { <p role="status" class="danger-text">{{ state.audioSettingsError }}</p> }
 </section>

@@ -129,4 +129,26 @@ describe('diagnostics panel', () => {
     vi.advanceTimersByTime(1000);
     expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:diagnostics');
   });
+
+  it('downloads only selected levels while preserving the full history', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    diagnostics.start();
+    console.log('hidden');
+    console.error('visible');
+    panel.toggleLevel('info');
+    panel.toggleLevel('verbose');
+    panel.toggleLevel('warning');
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:diagnostics');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal('document', { createElement: vi.fn(() => link), body: { appendChild: vi.fn() } });
+    panel.download();
+    const content = await createObjectURL.mock.calls[0][0].text();
+    expect(content).toContain('ERROR visible');
+    expect(content).not.toContain('hidden');
+    expect(diagnostics.text).toContain('INFO hidden');
+    vi.advanceTimersByTime(1000);
+  });
 });

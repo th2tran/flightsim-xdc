@@ -19,8 +19,14 @@
       <button type="button" (click)="toggleRendering()" [attr.aria-pressed]="!renderingEnabled">{{ renderingEnabled ? 'DISABLE 3D' : 'ENABLE 3D' }}</button>
       <button type="button" (click)="close()">CLOSE</button>
     </div>
+    <div class="diagnostics-levels" role="group" aria-label="Filter log levels">
+      <strong>LEVELS</strong>
+      @for (level of levels; track level) {
+        <label><input type="checkbox" [checked]="visibleLevels.has(level)" (change)="toggleLevel(level)"> {{ level }}</label>
+      }
+    </div>
     <p>Last 300 messages; captured locally even when closed. Select all to copy if downloads are unavailable in your host.</p>
     <p>DISABLE 3D tests rendering load; flight, weapons and HUD continue. Repeats are summarized once per second; compare eventAgeMs on fresh presses and releases.</p>
-    <textarea #logText readonly aria-label="Captured console output" [value]="diagnostics.text" spellcheck="false"></textarea>
+    <textarea #logText readonly aria-label="Captured console output" [value]="filteredText" spellcheck="false"></textarea>
   </section>
 }

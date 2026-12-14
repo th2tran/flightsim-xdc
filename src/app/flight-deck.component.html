@@ -61,7 +61,7 @@
     <app-target-panel [deck]="deck" (targetRequested)="deck.target()"></app-target-panel>
   </aside>
 
-  <div class="notification" [class.show]="!!deck.notification && deck.started && !deck.menu && !deck.help" role="status"><span>{{ deck.activeScenario === 'training' && deck.combat.time >= deck.combat.messageUntil ? 'FLIGHT SCHOOL / INSTRUCTOR' : 'COMMS' }}</span>{{ deck.notification }}</div>
+  <div class="notification" [class.show]="!!deck.notification && deck.started && !deck.menu && !deck.help" role="status"><span>{{ deck.activeScenario === 'training' && deck.combat.time >= deck.combat.messageUntil ? 'FLIGHT SCHOOL / INSTRUCTOR' : deck.activeScenario === 'intercept' ? 'COASTAL INTERCEPT / RADIO' : deck.activeScenario === 'furball' ? 'OVERWHELMING ODDS / RADIO' : deck.activeScenario === 'network' ? 'NETWORK CAMPAIGN / RADIO' : 'COMMS' }}</span>{{ deck.notification }}</div>
   @if (deck.combat.complete && !deck.welcomingBack && !deck.menu && !deck.help && deck.aircraft.phase !== 'crashed') {
     <div class="mission-success">OBJECTIVE COMPLETE. RETURN TO BASE!<span>+{{ deck.score }} PTS · RTB {{ deck.baseBearing }}° / {{ deck.baseDistance }} KM</span></div>
   }
