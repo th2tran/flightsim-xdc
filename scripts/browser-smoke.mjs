@@ -128,7 +128,7 @@ try {
     await page.getByRole('img', { name: `${selectedAircraft} aircraft preview`, exact: true }).waitFor();
     const selectedThumbnail = await page.locator('app-aircraft-preview canvas').screenshot();
     assert.equal(initialThumbnail.equals(selectedThumbnail), false, 'Aircraft selection must change the rendered thumbnail');
-    await page.getByRole('button', { name: 'F/A-27 Multirole', exact: true }).click();
+    await page.getByRole('button', { name: 'F-16 Fighting Falcon', exact: true }).click();
     await page.getByRole('button', { name: /LAUNCH SORTIE/ }).click();
     await page.locator('.modal-backdrop').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.querySelector('.notification')?.textContent.includes('STEP 1/12'));

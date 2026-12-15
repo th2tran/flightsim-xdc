@@ -1,8 +1,13 @@
 import * as THREE from 'three';
+import { disposeVisual, isSharedAircraftMaterial, updateAircraftGear } from './f16-asset';
 import { Aircraft, clamp } from './flight';
 import { Combat, MissileStrike } from './combat';
 import { AIRFRAMES } from './airframes';
-import { makeJet } from './jet-model';
+import { makeJet, updateJetExhaust } from './jet-model';
+import { ChaseCamera } from './chase-camera';
+import { MissileModels } from './missile-model';
+import { MissileTrails } from './missile-trails';
+import { enemyAttitude } from './enemy-flight';
 import { SKY_HORIZON, createClouds, createSky, createTerrain, createTrees } from './scenery';
 export { makeJet } from './jet-model';
 
@@ -39,6 +44,10 @@ export class FlightRenderer {
   cockpit = false;
   private readonly enemyMeshes = new Map<number, THREE.Group>();
   private readonly effectMeshes = new Map<number, THREE.Mesh>();
+  private readonly missileMeshes = new Map<number, THREE.Group>();
+  private readonly missileModels = new MissileModels();
+  private readonly missileTrails = new MissileTrails();
+  private weaponRack: THREE.Group | null = null;
   private readonly strikeVisuals = new Map<number, StrikeVisual>();
   private readonly explosionVisuals = new Map<number, ExplosionVisual>();
   private readonly projectileGeometry = new THREE.SphereGeometry(1, 5, 4);
@@ -49,15 +58,21 @@ export class FlightRenderer {
   private readonly strikeGeometry = new THREE.IcosahedronGeometry(1, 1);
   private readonly flameGeometry = new THREE.ConeGeometry(1, 1, 8);
   private readonly effectMaterials: Record<string, THREE.MeshBasicMaterial> = {
-    missile: new THREE.MeshBasicMaterial({ color: 0xffdc9a }),
-    hostile: new THREE.MeshBasicMaterial({ color: 0xff7254 }),
     bullet: new THREE.MeshBasicMaterial({ color: 0xfff0a3 }),
     flare: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     explosion: new THREE.MeshBasicMaterial({ color: 0xff9858, transparent: true, opacity: 0.8 }),
   };
   private readonly resizeObserver: ResizeObserver;
   private readonly cameraPosition = new THREE.Vector3();
+  private readonly chaseCamera = new ChaseCamera();
+  private readonly fadeMaterials = new WeakMap<THREE.Material, THREE.Material>();
+  private readonly fadeDefaults = new WeakMap<THREE.Material, { opacity: number; transparent: boolean; depthWrite: boolean }>();
+  get cameraBankOffset(): number { return -this.chaseCamera.roll * 180 / Math.PI; }
+  get attitudeScale(): number {
+    return Math.tan(64 * Math.PI / 360) / Math.tan(this.camera.fov * Math.PI / 360);
+  }
   private readonly sky = createSky();
+  private readonly clouds = createClouds(window.innerWidth < 800);
   private lostHandler: (event: Event) => void;
 
   constructor(private canvas: HTMLCanvasElement, onContextLost: () => void) {
@@ -74,8 +89,9 @@ export class FlightRenderer {
     this.scene.add(sun);
     this.scene.add(createTerrain(), createTrees());
     this.createAirbase();
-    this.scene.add(createClouds());
+    this.scene.add(this.clouds);
     this.scene.add(this.player);
+    this.scene.add(this.missileTrails.group);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
@@ -231,17 +247,25 @@ export class FlightRenderer {
     visual.materials[3].opacity = 0.3 * Math.sin(Math.PI * age);
   }
 
-  draw(aircraft: Aircraft, combat: Combat): ScreenTarget[] {
+  resetCamera(): void { this.chaseCamera.reset(); }
+
+  draw(aircraft: Aircraft, combat: Combat, dt: number): ScreenTarget[] {
     if (this.playerAirframe !== aircraft.airframe) {
+      this.detachWeaponRack();
       this.scene.remove(this.player);
       this.disposeObject(this.player);
       this.player = makeJet(false, aircraft.airframe);
       this.playerAirframe = aircraft.airframe;
       this.scene.add(this.player);
     }
+    if (!this.weaponRack || this.weaponRack.children.length !== combat.loadout.missiles) {
+      this.detachWeaponRack();
+      this.weaponRack = this.missileModels.createRack(aircraft.airframe, combat.loadout.missiles);
+      this.player.add(this.weaponRack);
+    }
+    this.missileModels.updateRack(this.weaponRack, combat.missiles);
     this.player.position.copy(aircraft.position);
     this.player.quaternion.copy(aircraft.attitude);
-    this.player.visible = !this.cockpit && aircraft.phase !== 'crashed';
     const elevator = aircraft.surfaces.elevator;
     this.player.getObjectByName('leftElevator')!.rotation.x = -elevator;
     this.player.getObjectByName('rightElevator')!.rotation.x = -elevator;
@@ -250,15 +274,46 @@ export class FlightRenderer {
     this.player.getObjectByName('rudder')!.rotation.y = aircraft.surfaces.rudder;
     for (const side of [-1, 1]) {
       this.player.getObjectByName(`gear${side}`)!.visible = aircraft.gear;
-      const exhaust = this.player.getObjectByName(`exhaust${side}`)!;
-      exhaust.visible = aircraft.controls.throttle > 0.3 && aircraft.fuel > 0;
-      exhaust.scale.y = 0.25 + aircraft.controls.throttle ** 4 * (1.3 + Math.sin(combat.time * 55) * 0.15);
     }
-    this.cameraPosition.set(0, this.cockpit ? 1.2 : 5, this.cockpit ? -3 : 24)
-      .applyQuaternion(aircraft.attitude).add(aircraft.position);
+    const noseGear = this.player.getObjectByName('gear0');
+    if (noseGear) noseGear.visible = aircraft.gear;
+    updateAircraftGear(this.player, aircraft.gear);
+    updateJetExhaust(this.player, aircraft.controls.throttle, aircraft.fuel, combat.time);
+    this.chaseCamera.update(aircraft, this.cockpit, dt, this.cameraPosition);
+    this.player.visible = this.chaseCamera.aircraftVisible && aircraft.phase !== 'crashed';
+    this.player.traverse(part => {
+      if (!(part instanceof THREE.Mesh)) return;
+      if (part.material instanceof THREE.ShaderMaterial) {
+        if (part.material.uniforms['power']) part.material.uniforms['power'].value *= this.chaseCamera.aircraftOpacity;
+        return;
+      }
+      const fade = (original: THREE.Material): THREE.Material => {
+        let material = this.fadeMaterials.get(original);
+        if (!material) {
+          material = isSharedAircraftMaterial(original) ? original.clone() : original;
+          this.fadeMaterials.set(original, material);
+          this.fadeMaterials.set(material, material);
+          this.fadeDefaults.set(material, { opacity: material.opacity, transparent: material.transparent, depthWrite: material.depthWrite });
+        }
+        const defaults = this.fadeDefaults.get(material)!;
+        const fading = this.chaseCamera.aircraftOpacity < 1;
+        if (material.transparent !== (defaults.transparent || fading)) material.needsUpdate = true;
+        material.opacity = defaults.opacity * this.chaseCamera.aircraftOpacity;
+        material.transparent = defaults.transparent || fading;
+        material.depthWrite = defaults.depthWrite && !fading;
+        return material;
+      };
+      part.material = Array.isArray(part.material) ? part.material.map(fade) : fade(part.material);
+    });
     this.camera.position.copy(this.cameraPosition);
     this.camera.quaternion.copy(aircraft.attitude);
+    this.camera.rotateZ(this.chaseCamera.roll);
+    if (this.camera.fov !== this.chaseCamera.fov) {
+      this.camera.fov = this.chaseCamera.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.sky.position.copy(this.cameraPosition);
+    this.clouds.position.x = Math.sin(combat.time * 0.01) * 45;
     const active = new Set<number>();
     const burningBogeys = new Set<number>();
     for (const strike of combat.strikes) {
@@ -270,21 +325,46 @@ export class FlightRenderer {
       let jet = this.enemyMeshes.get(bogey.id);
       if (!jet) {
         // Other players fly their chosen airframe; only rivals get the hostile finish.
-        const airframe = bogey.peer ? AIRFRAMES.find(item => item.id === bogey.airframe) : undefined;
+        const airframe = bogey.peer ? AIRFRAMES.find(item => item.id === (bogey.airframe === 'fa27' ? 'f16' : bogey.airframe)) : undefined;
         jet = airframe ? makeJet(!!combat.network?.competitive, airframe) : makeJet(true);
         this.enemyMeshes.set(bogey.id, jet);
         this.scene.add(jet);
       }
       jet.position.copy(bogey.position);
-      jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), bogey.forward);
+      enemyAttitude(bogey, jet.quaternion);
+      if (!bogey.peer) {
+        updateAircraftGear(jet, false);
+        for (const side of [-1, 0, 1]) {
+          const gear = jet.getObjectByName(`gear${side}`);
+          if (gear) gear.visible = false;
+        }
+        updateJetExhaust(jet, bogey.throttle ?? 0.8, 1, combat.time);
+        const bank = bogey.bank ?? 0;
+        jet.getObjectByName('leftAileron')!.rotation.x = -bank * 0.12;
+        jet.getObjectByName('rightAileron')!.rotation.x = bank * 0.12;
+        for (const name of ['leftElevator', 'rightElevator']) {
+          jet.getObjectByName(name)!.rotation.x = -Math.abs(bank) * 0.08;
+        }
+      }
     }
     for (const [id, jet] of this.enemyMeshes) {
       if (!active.has(id)) { this.scene.remove(jet); this.disposeObject(jet); this.enemyMeshes.delete(id); }
     }
     active.clear();
+    this.missileTrails.update(combat.projectiles, combat.time, this.canvas.height);
     const effects = combat.projectiles.map(effect => ({ effect, kind: effect.kind }));
     for (const { effect, kind } of effects) {
       active.add(effect.id);
+      if (kind === 'missile' || kind === 'hostile') {
+        let missile = this.missileMeshes.get(effect.id);
+        if (!missile) {
+          missile = this.missileModels.create();
+          this.missileMeshes.set(effect.id, missile);
+          this.scene.add(missile);
+        }
+        this.missileModels.update(missile, effect, combat.time);
+        continue;
+      }
       let mesh = this.effectMeshes.get(effect.id);
       if (!mesh) {
         mesh = new THREE.Mesh(this.projectileGeometry, this.effectMaterials[kind]);
@@ -292,11 +372,14 @@ export class FlightRenderer {
         this.scene.add(mesh);
       }
       mesh.position.copy(effect.position);
-      const size = kind === 'bullet' ? 1.1 : kind === 'flare' ? 2.6 : 2.0;
+      const size = kind === 'bullet' ? 1.1 : 2.6;
       mesh.scale.setScalar(size);
     }
     for (const [id, mesh] of this.effectMeshes) {
       if (!active.has(id)) { this.scene.remove(mesh); this.effectMeshes.delete(id); }
+    }
+    for (const [id, mesh] of this.missileMeshes) {
+      if (!active.has(id)) { this.scene.remove(mesh); this.missileMeshes.delete(id); }
     }
     const activeStrikes = new Set<number>();
     for (const strike of combat.strikes) {
@@ -304,7 +387,7 @@ export class FlightRenderer {
       if (strike.target !== 'player' && !bogey) continue;
       const position = strike.target === 'player' ? aircraft.position : bogey!.position;
       const attitude = strike.target === 'player' ? aircraft.attitude
-        : new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), bogey!.forward);
+        : enemyAttitude(bogey!);
       activeStrikes.add(strike.id);
       let visual = this.strikeVisuals.get(strike.id);
       if (!visual) {
@@ -359,24 +442,33 @@ export class FlightRenderer {
   }
 
   private disposeObject(object: THREE.Object3D): void {
-    object.traverse(child => {
-      if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
-        const materials = Array.isArray(child.material) ? child.material : [child.material];
-        for (const mat of materials) {
-          if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.MeshStandardMaterial) mat.map?.dispose();
-          if (mat instanceof THREE.ShaderMaterial) (mat.uniforms['map']?.value as THREE.Texture | null)?.dispose();
-          mat.dispose();
-        }
+    disposeVisual(object);
+  }
+
+  private detachWeaponRack(): void {
+    if (!this.weaponRack) return;
+    this.player.remove(this.weaponRack);
+    const materials = new Set<THREE.Material>();
+    this.weaponRack.traverse(part => {
+      if (part instanceof THREE.Mesh) {
+        for (const material of Array.isArray(part.material) ? part.material : [part.material]) materials.add(material);
       }
     });
+    materials.forEach(material => material.dispose());
+    this.weaponRack = null;
   }
 
   dispose(): void {
     this.resizeObserver.disconnect();
     this.canvas.removeEventListener('webglcontextlost', this.lostHandler);
+    this.detachWeaponRack();
+    this.scene.remove(this.missileTrails.group);
+    this.missileTrails.dispose();
+    for (const missile of this.missileMeshes.values()) this.scene.remove(missile);
+    this.missileMeshes.clear();
     this.disposeObject(this.scene);
     this.projectileGeometry.dispose();
+    this.missileModels.dispose();
     this.explosionGeometry.dispose();
     this.blastGeometry.dispose();
     this.shockwaveGeometry.dispose();

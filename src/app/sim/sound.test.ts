@@ -1,11 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Aircraft } from './flight';
+import { AIRFRAMES } from './airframes';
 import { alarmSamples, crashSamples, gunSamples, impactSamples, missileSamples, engineMix, FlightSound } from './sound';
 import { flightWarning, FlightWarning } from './warnings';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('engine and warning mapping', () => {
+  it('gives each aircraft a distinct synthesized engine voice while preserving shutdown', () => {
+    const voices = AIRFRAMES.map(profile => {
+      const aircraft = new Aircraft(false, profile);
+      aircraft.controls.throttle = 1;
+      const voice = engineMix(aircraft);
+      aircraft.fuel = 0;
+      expect(engineMix(aircraft)).toMatchObject({ whine: 0, roar: 0, rumble: 0, rush: 0 });
+      return voice;
+    });
+    expect(new Set(voices.map(voice => voice.frequency)).size).toBe(AIRFRAMES.length);
+    expect(voices[0].detune).toBeLessThan(voices[1].detune);
+    expect(voices[0].whine).toBeGreaterThan(voices[1].whine);
+  });
   it('generates a bounded rocket ignition and decaying launch whoosh', () => {
     const samples = missileSamples(22050);
     expect(samples.length).toBe(24255);
@@ -58,11 +72,19 @@ describe('engine and warning mapping', () => {
     aircraft.controls.throttle = 1;
     const burner = engineMix(aircraft);
     expect(military.frequency).toBeGreaterThan(idle.frequency);
-    expect(burner.roar).toBeGreaterThan(military.roar * 1.8);
+    expect(military.roar).toBeGreaterThan(idle.roar * 2);
+    expect(burner.roar).toBeGreaterThan(military.roar * 1.5);
+    expect(burner.rumble).toBeGreaterThan(military.rumble * 1.7);
     expect(burner.cutoff).toBeGreaterThan(military.cutoff);
+    aircraft.airspeed = 0;
+    expect(engineMix(aircraft).rush).toBe(0);
+    aircraft.airspeed = 300;
+    expect(engineMix(aircraft).rush).toBeGreaterThan(0.2);
     aircraft.fuel = 0;
     expect(engineMix(aircraft).whine).toBe(0);
     expect(engineMix(aircraft).roar).toBe(0);
+    expect(engineMix(aircraft).rumble).toBe(0);
+    expect(engineMix(aircraft).rush).toBe(0);
     aircraft.reset(false);
     aircraft.crash('test');
     expect(engineMix(aircraft).roar).toBe(0);
@@ -123,6 +145,7 @@ function audioHarness() {
   const context = {
     currentTime: 0, sampleRate: 22050, state: 'suspended', destination: node(),
     createGain: () => node(), createDynamicsCompressor: () => node(), createBiquadFilter: () => node(),
+    createAnalyser: () => ({ fftSize: 2048, getFloatTimeDomainData: vi.fn(), disconnect: vi.fn() }),
     createOscillator: () => { const oscillator = node(); oscillators.push(oscillator); return oscillator; },
     createBufferSource: () => { const source = node(); sources.push(source); return source; },
     createBuffer: (_channels: number, length: number) => {
@@ -140,6 +163,25 @@ function audioHarness() {
 }
 
 describe('sound effects lifecycle', () => {
+  it('logs unexpected host suspension with playback intent and gain state', async () => {
+    const { context } = audioHarness();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sound = new FlightSound(vi.fn());
+    try {
+      sound.activate();
+      sound.setPlaying(true);
+      await Promise.resolve();
+      expect(sound.diagnosticSnapshot()).toMatchObject({ desired: true, state: 'running', masterGain: 0.55 });
+      context.state = 'suspended';
+      const audioContext = context as typeof context & { onstatechange: () => void };
+      audioContext.onstatechange();
+      expect(warning).toHaveBeenCalledWith('[audio effects] unexpected context state',
+        expect.objectContaining({ desired: true, state: 'suspended', failed: false }));
+    } finally {
+      sound.dispose();
+      warning.mockRestore();
+    }
+  });
   it('plays radio during the welcome while stopping other effects, then suspends', async () => {
     const { context, sources } = audioHarness();
     const sound = new FlightSound(vi.fn());
@@ -332,7 +374,11 @@ describe('sound effects lifecycle', () => {
     sound.update(aircraft, 0);
     expect(oscillators).toHaveLength(2);
     expect(sources).toHaveLength(1);
+    expect(sources[0].connect).toHaveBeenCalledTimes(3);
+    expect(sound['rumble']!.gain.setTargetAtTime).toHaveBeenLastCalledWith(engineMix(aircraft).rumble, 0, 0.25);
+    expect(sound['rush']!.gain.setTargetAtTime).toHaveBeenLastCalledWith(engineMix(aircraft).rush, 0, 0.25);
     sound.update(aircraft, 1);
+    expect(sound['engine']!.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.18, 0, 0.1);
     expect(sources).toHaveLength(2);
     expect(sources[1].loop).toBe(true);
     sound.update(aircraft, 1);
@@ -343,6 +389,7 @@ describe('sound effects lifecycle', () => {
     expect(sources).toHaveLength(3);
     aircraft.stalled = false;
     sound.update(aircraft, 0);
+    expect(sound['engine']!.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 0, 0.1);
     expect(sources[2].stop).toHaveBeenCalledOnce();
     sound.enabled = false;
     sound.setPlaying(true);
@@ -356,9 +403,31 @@ describe('sound effects lifecycle', () => {
     expect(context.close).toHaveBeenCalledOnce();
     expect(oscillators.every(n => n.stop.mock.calls.length === 1)).toBe(true);
     expect(sources[0].stop).toHaveBeenCalledOnce();
+    expect(sound['rumbleFilter']!.disconnect).toHaveBeenCalledOnce();
+    expect(sound['rushFilter']!.disconnect).toHaveBeenCalledOnce();
     sound.dispose();
     expect(context.close).toHaveBeenCalledOnce();
     expect(report).not.toHaveBeenCalled();
+  });
+
+  it('updates turbine tuning when the selected aircraft changes', async () => {
+    const { oscillators } = audioHarness();
+    const sound = new FlightSound(vi.fn());
+    const aircraft = new Aircraft(false, AIRFRAMES[0]);
+    sound.activate();
+    sound.setPlaying(true);
+    await Promise.resolve();
+    sound.update(aircraft, 0);
+    const first = engineMix(aircraft);
+    expect(oscillators[0].frequency.setTargetAtTime).toHaveBeenLastCalledWith(first.frequency, 0, 0.4);
+    expect(oscillators[0].detune.setTargetAtTime).toHaveBeenLastCalledWith(-first.detune, 0, 0.4);
+    aircraft.airframe = AIRFRAMES[1];
+    sound.update(aircraft, 0);
+    const second = engineMix(aircraft);
+    expect(oscillators[0].frequency.setTargetAtTime).toHaveBeenLastCalledWith(second.frequency, 0, 0.4);
+    expect(oscillators[1].detune.setTargetAtTime).toHaveBeenLastCalledWith(second.detune, 0, 0.4);
+    expect(first.frequency).not.toBe(second.frequency);
+    sound.dispose();
   });
 
   it('reports audio failures explicitly, disables effects, and prevents retries', () => {

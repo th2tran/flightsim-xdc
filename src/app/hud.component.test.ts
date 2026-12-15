@@ -63,7 +63,7 @@ describe('HUD component', () => {
     expect(root.querySelector('.altitude-tape strong')?.textContent).toBe('1,200FT');
     expect(root.querySelector('.altitude-tape > small')?.textContent).toBe('R 900');
     expect(root.querySelector('.attitude > g')?.getAttribute('transform')).toBe('rotate(-10 200 160)');
-    expect(root.querySelector('g[clip-path] > g')?.getAttribute('transform')).toBe('translate(0 25)');
+    expect(root.querySelector('g[clip-path] > g')?.getAttribute('transform')).toBe('translate(200 160) scale(1) translate(-200 -160) translate(0 25)');
     expect(root.querySelectorAll('.negative-pitch')).toHaveLength(6);
     expect(root.querySelector('.g-readout')?.textContent).toContain('1.2 GAOA 6°');
     expect(root.querySelector('.vs-readout')?.textContent).toContain('+300');

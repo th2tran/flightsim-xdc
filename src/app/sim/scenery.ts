@@ -202,11 +202,11 @@ function cloudTexture(): THREE.CanvasTexture {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas 2D is unavailable for cloud textures.');
   const random = seeded(23);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 38; i++) {
     const x = 64 + (random() - 0.5) * 56, y = 64 + (random() - 0.5) * 44, r = 14 + random() * 26;
     const gradient = context.createRadialGradient(x, y, 0, x, y, r);
-    const shade = Math.round(200 + random() * 55);
-    gradient.addColorStop(0, `rgba(${shade},${shade},${shade},0.38)`);
+    const shade = Math.round(205 + random() * 50);
+    gradient.addColorStop(0, `rgba(${shade},${shade},${shade},0.32)`);
     gradient.addColorStop(1, `rgba(${shade},${shade},${shade},0)`);
     context.fillStyle = gradient;
     context.fillRect(0, 0, 128, 128);
@@ -217,7 +217,7 @@ function cloudTexture(): THREE.CanvasTexture {
 }
 
 /** Cumulus clusters built from camera-facing puffs; each cluster is one draw call so clusters depth-sort. */
-export function createClouds(): THREE.Group {
+export function createClouds(compact = false): THREE.Group {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -225,7 +225,7 @@ export function createClouds(): THREE.Group {
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       map: { value: null },
       lit: { value: new THREE.Color(0xfffbf2) },
-      shadow: { value: new THREE.Color(0x8d9aa8) },
+      shadow: { value: new THREE.Color(0x788b9e) },
     }]),
     vertexShader: /* glsl */ `
       attribute vec3 center;
@@ -255,8 +255,8 @@ export function createClouds(): THREE.Group {
       #include <fog_pars_fragment>
       void main() {
         vec4 texel = texture2D(map, vUv);
-        float alpha = clamp(texel.a * 1.6, 0.0, 1.0) * vFade;
-        if (alpha < 0.01) discard;
+        float alpha = texel.a * 0.72 * vFade;
+        if (alpha < 0.005) discard;
         gl_FragColor = vec4(mix(shadow, lit, clamp(vShade * (0.75 + 0.35 * texel.r), 0.0, 1.0)), alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -270,17 +270,17 @@ export function createClouds(): THREE.Group {
   const corners = [-1, -1, 1, -1, 1, 1, -1, 1];
   for (let c = 0; c < 46; c++) {
     const angle = c * 2.39996 + random() * 0.4;
-    const radius = 3500 + (c % 9) * 3300 + random() * 1800;
-    const base = 3500 + random() * 1800;
-    const width = 1100 + random() * 1700;
-    const height = width * (0.35 + random() * 0.25);
-    const count = 12 + Math.floor(random() * 10);
+    const radius = 2200 + (c % 9) * 3000 + random() * 1500;
+    const base = 2600 + random() * 2000;
+    const width = 1700 + random() * 2100;
+    const height = width * (0.42 + random() * 0.25);
+    const count = (compact ? 14 : 22) + Math.floor(random() * (compact ? 7 : 10));
     const centers: number[] = [], cornerData: number[] = [], puffs: number[] = [], index: number[] = [];
     for (let p = 0; p < count; p++) {
       const dx = (random() - 0.5) * 2, dz = (random() - 0.5) * 2;
       const dome = Math.max(0, 1 - dx * dx * 0.8 - dz * dz * 0.5);
       const y = random() * height * dome;
-      const size = (260 + random() * 260) * (0.65 + dome * 0.6);
+      const size = (360 + random() * 390) * (0.65 + dome * 0.6);
       const shade = 0.25 + 0.75 * (y / height);
       const spin = random();
       for (let k = 0; k < 4; k++) {

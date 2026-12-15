@@ -1,0 +1,18 @@
+F-16E/F Fighting Falcon 3D model by andertan
+https://sketchfab.com/3d-models/lockheed-martin-f-16ef-fighting-falcon-d54c72e055a647ad9173e01548e50db3
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+The model is scaled and oriented for use in MachStrike.
+
+F-14, F-15, F-18 and F-35 models extracted from "FREE - Fighter Jet
+Collection - Low Poly" by bohmerang:
+https://sketchfab.com/3d-models/free-fighter-jet-collection-low-poly-cb5966c988d9403895be89b364c2252f
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+The models were extracted, scaled, oriented and recolored for MachStrike.
+
+Lockheed Martin F-22 "Raptor" 3D model by andertan
+https://sketchfab.com/3d-models/lockheed-martin-f-22-raptor-7e7b3c372e374dda98e70208d09cfdcf
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+The model is scaled and oriented for use in MachStrike.

@@ -9,9 +9,70 @@ describe('diagnostics panel', () => {
   let diagnostics: ConsoleDiagnostics;
 
   beforeEach(() => {
+    vi.stubGlobal('localStorage', { getItem: vi.fn(() => null), setItem: vi.fn() });
     panel = new DiagnosticsPanelComponent();
     diagnostics = new ConsoleDiagnostics();
     panel.diagnostics = diagnostics;
+  });
+
+  it('persists selected levels and restores them in the next panel instance', () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+
+    panel.toggleLevel('verbose');
+    panel.toggleLevel('info');
+    expect([...new DiagnosticsPanelComponent().visibleLevels]).toEqual(['warning', 'error']);
+    panel.toggleLevel('warning');
+    panel.toggleLevel('error');
+    expect(new DiagnosticsPanelComponent().visibleLevels.size).toBe(0);
+  });
+
+  it('persists panel size independently of level filters and accepts slider bounds', () => {
+      const saved = new Map<string, string>();
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => saved.set(key, value),
+      });
+      for (const size of [20, 67, 85]) {
+        panel.setSize(size);
+        expect(new DiagnosticsPanelComponent().size).toBe(size);
+      }
+      panel.toggleLevel('verbose');
+      const restored = new DiagnosticsPanelComponent();
+      expect(restored.size).toBe(85);
+      expect(restored.visibleLevels.has('verbose')).toBe(false);
+    });
+
+    it('reports invalid saved sizes and failed writes without blocking resizing', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => key === 'machstrike-log-size' ? '99' : null,
+        setItem: () => { throw new Error('Storage denied'); },
+      });
+      const restored = new DiagnosticsPanelComponent();
+      expect(restored.size).toBe(50);
+      expect(restored.storageError).toContain('restored');
+      restored.setSize(65);
+      expect(restored.size).toBe(65);
+      expect(restored.storageError).toContain('saved');
+    });
+
+  it('reports invalid or unavailable storage while keeping filtering usable', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'machstrike-log-levels' ? '["invalid"]' : null,
+      setItem: () => { throw new Error('Storage denied'); },
+    });
+    const restored = new DiagnosticsPanelComponent();
+    expect(restored.visibleLevels.size).toBe(4);
+    expect(restored.storageError).toContain('restored');
+    restored.toggleLevel('info');
+    expect(restored.visibleLevels.has('info')).toBe(false);
+    expect(restored.storageError).toContain('saved');
+    expect(warning).toHaveBeenCalledTimes(2);
   });
 
   afterEach(() => {

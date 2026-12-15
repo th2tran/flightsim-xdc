@@ -83,7 +83,7 @@ describe('briefing component', () => {
   it('selects scenarios and all intercept difficulty levels', () => {
     const root: HTMLElement = fixture.nativeElement;
     for (const [label, expected, description] of [
-      ['EASY', 'easy', 'Slow bogeys'],
+      ['EASY', 'easy', 'Fighter-speed bogeys'],
       ['HARD', 'hard', 'Faster, more agile'],
       ['MEDIUM', 'medium', 'Standard bogey speed'],
     ] as const) {
@@ -127,7 +127,7 @@ describe('briefing component', () => {
     expect(app.campaignBogeys).toBe(1);
     expect(root.querySelector('.network-rules')?.textContent).toContain('fight the computer bogeys together');
     vi.spyOn(app.network, 'available', 'get').mockReturnValue(true);
-    app.network.peers.set('wing', { addr: 'wing', name: 'Wingman', status: 'briefing', airframe: 'fa27', session: '', lastSeen: 0 });
+    app.network.peers.set('wing', { addr: 'wing', name: 'Wingman', status: 'briefing', airframe: 'f16', session: '', lastSeen: 0 });
     refresh();
     expect(root.querySelector('.network-hint')).not.toBeNull();
     expect(root.querySelector<HTMLButtonElement>('.launch-actions .primary-button')!.disabled).toBe(false);

@@ -26,7 +26,7 @@ export const msToKnots = (speed: number) => speed * 1.94384;
 
 // Gameplay-balanced profiles, not certified aircraft performance data.
 export const AIRFRAMES: readonly Airframe[] = [
-  { id: 'fa27', name: 'F/A-27', label: 'F/A-27 Multirole', description: 'Balanced trainer and multirole fighter.',
+  { id: 'f16', name: 'F-16', label: 'F-16 Fighting Falcon', description: 'Agile single-engine multirole fighter.',
     mass: 8500, fuel: 2400, wingArea: 28, thrust: 85000, afterburner: 45000, drag: 0.025, inertia: 1,
     span: 5, sweep: 0.65, tail: 0.2, color: 0x9caeb7,
     start: { altitude: 1100, speed: 165 }, loadout: { missiles: 6, rounds: 640, flares: 24 } },
@@ -42,6 +42,14 @@ export const AIRFRAMES: readonly Airframe[] = [
     mass: 10000, fuel: 2800, wingArea: 34, thrust: 110000, afterburner: 60000, drag: 0.022, inertia: 0.9,
     span: 6, sweep: 0.4, tail: 0.48, color: 0x87959e,
     start: { altitude: 1500, speed: 185 }, loadout: { missiles: 8, rounds: 480, flares: 24 } },
+  { id: 'f18', name: 'F/A-18', label: 'F/A-18 Hornet', description: 'Twin-engine multirole fighter with responsive handling.',
+    mass: 9400, fuel: 2600, wingArea: 32, thrust: 98000, afterburner: 50000, drag: 0.027, inertia: 1.08,
+    span: 5.7, sweep: 0.45, tail: 0.3, color: 0x899aa3,
+    start: { altitude: 1200, speed: 170 }, loadout: { missiles: 6, rounds: 578, flares: 28 } },
+  { id: 'f35', name: 'F-35', label: 'F-35 Lightning II', description: 'Single-engine stealth multirole fighter.',
+    mass: 9800, fuel: 2800, wingArea: 33, thrust: 100000, afterburner: 52000, drag: 0.024, inertia: 1.04,
+    span: 5.4, sweep: 0.4, tail: 0.4, color: 0x69757d,
+    start: { altitude: 1300, speed: 175 }, loadout: { missiles: 6, rounds: 400, flares: 24 } },
   { id: 'yf23', name: 'YF-23', label: 'Northrop YF-23 Black Widow II', description: 'Low-drag prototype with diamond wings and a wide V-tail.',
     mass: 10500, fuel: 3000, wingArea: 36, thrust: 105000, afterburner: 55000, drag: 0.02, inertia: 1.1,
     span: 6.5, sweep: 0, tail: 0.85, color: 0x454e58,

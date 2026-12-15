@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Aircraft, STEP } from './flight';
-import { Combat, InterceptDifficulty, segmentDistance } from './combat';
+import { Combat, InterceptDifficulty, MISSILE_SEPARATION_TIME, segmentDistance } from './combat';
+import { AIRFRAMES } from './airframes';
+import { missileStations } from './weapon-stations';
 
 function advance(combat: Combat, plane: Aircraft, seconds: number): void {
   for (let i = 0; i < seconds / STEP; i++) combat.step(STEP, plane);
@@ -15,9 +17,77 @@ function fixture(): { plane: Aircraft; combat: Combat } {
 }
 
 describe('combat scenarios', () => {
+  it('drops slowly relative to the aircraft and progressively builds thrust without an ignition speed jump', () => {
+    const { plane, combat } = fixture();
+    combat.lock = 1;
+    combat.launch(plane);
+    const missile = combat.projectiles[0], start = missile.position.clone(), initialSpeed = missile.velocity.length();
+    combat.step(0.4, plane);
+    const relative = missile.position.clone().sub(start).addScaledVector(plane.velocity, -0.4);
+    expect(relative.y).toBeCloseTo(-0.48);
+    expect(relative.z).toBeCloseTo(-1.2);
+    expect(missile.velocity.length()).toBeCloseTo(initialSpeed);
+    combat.step(0.05, plane);
+    expect(missile.velocity.length()).toBeCloseTo(initialSpeed);
+    const gains: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const before = missile.velocity.length();
+      advance(combat, plane, 0.3);
+      gains.push(missile.velocity.length() - before);
+    }
+    expect(gains[0]).toBeCloseTo(4.5);
+    expect(gains[1]).toBeCloseTo(13.5);
+    expect(gains[2]).toBeCloseTo(22.5);
+    expect(missile.velocity.length()).toBeLessThan(initialSpeed + 41);
+    advance(combat, plane, 1);
+    expect(missile.velocity.length()).toBeGreaterThan(initialSpeed + 150);
+  });
+
+  it('releases missiles from alternating aircraft-relative stations before motor acceleration', () => {
+    for (const airframe of AIRFRAMES) {
+      const { plane, combat } = fixture();
+      plane.airframe = airframe;
+      plane.attitude.setFromAxisAngle(new Vector3(0, 0, 1), 0.6);
+      combat.reset('intercept', plane);
+      combat.lock = 1;
+      const velocity = plane.velocity.clone();
+      expect(combat.launch(plane)).toBe(true);
+      const missile = combat.projectiles[0];
+      const local = missile.position.clone().sub(plane.position).applyQuaternion(plane.attitude.clone().invert());
+      expect(local.y).toBeCloseTo(-1.1);
+      expect(local.distanceTo(missileStations(airframe)[0])).toBeLessThan(1e-10);
+      expect(local.x).toBeLessThan(0);
+      expect(missile.velocity.clone().sub(velocity).applyQuaternion(plane.attitude.clone().invert())
+        .distanceTo(new Vector3(0, -1.2, -3))).toBeLessThan(1e-10);
+      expect(missile.release!.distanceTo(plane.forward)).toBeLessThan(1e-10);
+      const start = missile.position.clone();
+      combat.step(MISSILE_SEPARATION_TIME / 2, plane);
+      expect(missile.velocity.distanceTo(velocity.clone().add(new Vector3(0, -1.2, -3).applyQuaternion(plane.attitude)))).toBeLessThan(1e-10);
+      expect(missile.position.distanceTo(start)).toBeGreaterThan(0);
+      const speed = missile.velocity.length();
+      advance(combat, plane, 0.8);
+      expect(missile.velocity.length()).toBeGreaterThan(speed + 5);
+      expect(missile.velocity.length()).toBeLessThan(speed + 30);
+      combat.lock = 1;
+      expect(combat.launch(plane)).toBe(true);
+      const second = combat.projectiles.at(-1)!;
+      expect(second.position.clone().sub(plane.position).applyQuaternion(plane.attitude.clone().invert()).x).toBeCloseTo(-local.x);
+    }
+  });
+
+  it('preserves separation on a remote missile while accepting legacy powered launches', () => {
+    const { plane, combat } = fixture();
+    const position = plane.position.clone().add(new Vector3(0, 0, -2000));
+    const velocity = new Vector3(0, 0, 200), release = new Vector3(0, 0, 1);
+    combat.incomingMissile(position, velocity, 50, 'peer', release);
+    combat.incomingMissile(position, velocity, 50);
+    combat.step(0.1, plane);
+    expect(combat.projectiles[0].velocity.length()).toBe(200);
+    expect(combat.projectiles[1].velocity.length()).toBeGreaterThan(200);
+  });
   it('applies coastal difficulty to speed, turns and initial and repeat attack delays', () => {
     const profiles: { difficulty: InterceptDifficulty; speed: number; initial: number; spacing: number; repeat: number }[] = [
-      { difficulty: 'easy', speed: 45, initial: 60, spacing: 15, repeat: 60 },
+      { difficulty: 'easy', speed: 140, initial: 60, spacing: 15, repeat: 60 },
       { difficulty: 'medium', speed: 145, initial: 12, spacing: 5, repeat: 28 },
       { difficulty: 'hard', speed: 190, initial: 5, spacing: 2, repeat: 14 },
     ];
@@ -58,7 +128,7 @@ describe('combat scenarios', () => {
     expect(combat.bogeys[0].velocity.length()).toBe(145);
     expect(combat.bogeys[0].cooldown).toBe(12);
     combat.reset('furball', plane, undefined, 'easy');
-    expect(combat.bogeys[0].velocity.length()).toBe(145);
+    expect(combat.bogeys[0].velocity.length()).toBe(180);
     combat.step(STEP, plane);
     expect(combat.bogeys[0].velocity.length()).toBeCloseTo(180);
     combat.reset('network', plane, {
@@ -124,7 +194,9 @@ describe('combat scenarios', () => {
     expect(combat.missiles).toBe(5);
     const strike = combat.strikes.find(effect => effect.target === target.id);
     expect(strike).toBeDefined();
-    expect(strike!.localPosition.z).toBeLessThan(-8);
+    expect(strike!.localPosition.z).toBeLessThan(0);
+    const impact = strike!.localPosition;
+    expect((impact.x / 6) ** 2 + (impact.y / 1.5) ** 2 + (impact.z / 10) ** 2).toBeCloseTo(1);
     expect(combat.explosions.some(effect => effect.kind === 'missile' && effect.duration > 2)).toBe(true);
   });
 

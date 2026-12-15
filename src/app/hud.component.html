@@ -8,7 +8,7 @@
     <g [attr.transform]="'rotate(' + (-deck.bankDegrees) + ' 200 160)'">
       <path d="M194 31 200 23 206 31"/>
       <g clip-path="url(#pitch-clip)">
-        <g [attr.transform]="'translate(0 ' + (deck.pitchDegrees * 5) + ')'">
+        <g [attr.transform]="'translate(200 160) scale(' + (deck.graphics?.attitudeScale ?? 1) + ') translate(-200 -160) translate(0 ' + (deck.pitchDegrees * 5) + ')'">
           @for (mark of deck.pitchMarks; track mark) {
             <g [attr.transform]="'translate(0 ' + (-mark * 5) + ')'" [class.negative-pitch]="mark < 0">
               <path [attr.d]="mark === 0 ? 'M70 160H173 M227 160H330' : 'M134 156V160H176 M224 160H266V156'"/>

@@ -2,6 +2,7 @@ import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, View
 import * as THREE from 'three';
 import { AIRFRAMES, Airframe } from './sim/airframes';
 import { makeJet } from './sim/jet-model';
+import { disposeVisual, updateAircraftGear } from './sim/f16-asset';
 
 @Component({
   selector: 'app-aircraft-preview',
@@ -51,11 +52,19 @@ export class AircraftPreviewComponent implements AfterViewInit, OnChanges, OnDes
 
   private updateModel(): void {
     this.disposeModel();
-    this.model = makeJet(false, this.airframe);
+    this.model = makeJet(false, this.airframe, () => {
+      if (this.model) updateAircraftGear(this.model, false);
+      this.draw();
+    });
     for (const side of [-1, 1]) {
       this.model.getObjectByName(`gear${side}`)!.visible = false;
-      this.model.getObjectByName(`exhaust${side}`)!.visible = false;
     }
+    for (const side of [-1, 0, 1]) {
+      const exhaust = this.model.getObjectByName(`exhaust${side}`);
+      if (exhaust) exhaust.visible = false;
+    }
+    const noseGear = this.model.getObjectByName('gear0');
+    if (noseGear) noseGear.visible = false;
     this.scene.add(this.model);
     this.draw();
   }
@@ -78,14 +87,7 @@ export class AircraftPreviewComponent implements AfterViewInit, OnChanges, OnDes
   private disposeModel(): void {
     if (!this.model) return;
     this.scene.remove(this.model);
-    const materials = new Set<THREE.Material>();
-    this.model.traverse(object => {
-      if (object instanceof THREE.Mesh) {
-        object.geometry.dispose();
-        for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
-      }
-    });
-    materials.forEach(material => material.dispose());
+    disposeVisual(this.model);
     this.model = undefined;
   }
 

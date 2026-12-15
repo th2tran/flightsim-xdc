@@ -195,8 +195,17 @@ export class AppComponent implements AfterViewInit, OnDestroy {
           stick: [this.stickX, this.stickY], rudder: this.rudder,
           autopilot: this.autopilot.active, speed: this.aircraft.airspeed,
           rates: this.aircraft.rates.toArray(),
+          audio: { music: this.music.diagnosticSnapshot(), effects: this.sound.diagnosticSnapshot(),
+            running: this.running, started: this.started, menu: this.menu, help: this.help,
+            paused: this.paused, phase: this.aircraft.phase, error: this.error,
+            visibility: document.visibilityState, focused: document.hasFocus() },
         });
         lastSnapshotAt = snapshotAt;
+        if (this.diagnostics.active) console.debug('[audio output snapshot]', {
+          music: this.music.verboseSnapshot(), effects: this.sound.verboseSnapshot(),
+          running: this.running, paused: this.paused, menu: this.menu, help: this.help,
+          visibility: document.visibilityState, focused: document.hasFocus(),
+        });
         this.frameCount = this.physicsCount = 0;
         this.frameCosts = { simulationMs: 0, renderMs: 0, uiMs: 0, totalMs: 0, maxTotalMs: 0, maxIntervalMs: 0 };
         this.repeatedKeys = {};
@@ -292,7 +301,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   get feet(): number { return this.aircraft.position.y * 3.28084; }
   get aglFeet(): number { return Math.max(0, this.aircraft.agl * 3.28084); }
   get vsi(): number { return this.aircraft.verticalSpeed * 196.85; }
-  get bankDegrees(): number { return this.aircraft.bank * 180 / Math.PI; }
+  get bankDegrees(): number { return this.aircraft.bank * 180 / Math.PI + (this.graphics?.cameraBankOffset ?? 0); }
   get stickKnobX(): number { return clamp(this.keyAxis('ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA') + this.stickX, -1, 1); }
   get stickKnobY(): number { return clamp(this.keyAxis('ArrowDown', 'KeyS', 'ArrowUp', 'KeyW') + this.stickY, -1, 1); }
   get heldPathLabel(): string { const degrees = Math.round(this.flyByWire.heldPath * 180 / Math.PI); return `${degrees > 0 ? '+' : ''}${degrees}°`; }
@@ -325,7 +334,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   get peerList(): PeerInfo[] { return this.network.peerList(); }
   get waitingPilots(): number { return this.peerList.filter(peer => !peer.self && peer.status === 'briefing').length; }
   peerStatus(peer: PeerInfo): string {
-    const airframe = AIRFRAMES.find(item => item.id === peer.airframe)?.name ?? peer.airframe.toUpperCase();
+    const airframe = AIRFRAMES.find(item => item.id === (peer.airframe === 'fa27' ? 'f16' : peer.airframe))?.name ?? peer.airframe.toUpperCase();
     const status = peer.self && this.scenario === 'network' && peer.status === 'briefing' ? 'READY · YOU WOULD HOST'
       : peer.status === 'briefing' ? 'IN BRIEFING · WILL JOIN' : peer.status === 'flying' ? 'IN CAMPAIGN'
         : peer.status === 'down' ? 'SHOT DOWN' : 'FLYING SOLO';
@@ -388,6 +397,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.aircraft.airframe = this.selectedAirframe;
     this.aircraft.reset(this.runwayStart && !session);
     if (session) this.aircraft.position.x += slotOffset(this.network.slot());
+    this.graphics?.resetCamera();
     this.flyByWire.capture(this.aircraft);
     this.instructor.reset(this.aircraft);
     this.autopilot.disengage();
@@ -704,7 +714,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.sound.update(this.aircraft, this.combat.incoming);
     const renderStart = this.diagnostics.active ? performance.now() : 0;
     if (this.graphics && !this.error && this.diagnostics3dEnabled) {
-      this.targets = this.graphics.draw(this.aircraft, this.combat);
+      this.targets = this.graphics.draw(this.aircraft, this.combat, this.running ? dt : 0);
       this.flightPath = this.graphics.projectVelocity(this.aircraft);
     }
     const uiStart = this.diagnostics.active ? performance.now() : 0;

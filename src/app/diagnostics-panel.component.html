@@ -7,7 +7,7 @@
           <button type="button" (click)="dock = side" [attr.aria-pressed]="dock === side" [attr.aria-label]="'Dock log panel ' + side">{{ side }}</button>
         }
       </div>
-      <label>SIZE {{ size }}% <input aria-label="Log panel size" type="range" min="20" max="85" step="1" [value]="size" (input)="size = +panelSize.value" #panelSize></label>
+      <label>SIZE {{ size }}% <input aria-label="Log panel size" type="range" min="20" max="85" step="1" [value]="size" (input)="setSize(+panelSize.value)" #panelSize></label>
     </div>
     <div class="diagnostics-actions">
       <strong>CONSOLE LOG</strong>
@@ -26,6 +26,7 @@
       }
     </div>
     <p>Last 300 messages; captured locally even when closed. Select all to copy if downloads are unavailable in your host.</p>
+    @if (storageError) { <p role="status">{{ storageError }}</p> }
     <p>DISABLE 3D tests rendering load; flight, weapons and HUD continue. Repeats are summarized once per second; compare eventAgeMs on fresh presses and releases.</p>
     <textarea #logText readonly aria-label="Captured console output" [value]="filteredText" spellcheck="false"></textarea>
   </section>

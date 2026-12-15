@@ -23,7 +23,7 @@
         <button [class.chosen]="deck.interceptDifficulty === 'hard'" [attr.aria-pressed]="deck.interceptDifficulty === 'hard'" (click)="deck.interceptDifficulty = 'hard'">HARD</button>
       </div>
       <p class="network-rules">{{ deck.interceptDifficulty === 'easy'
-        ? 'Slow bogeys with sluggish turns and delayed, infrequent attacks.'
+        ? 'Fighter-speed bogeys with gentle turns and delayed, infrequent attacks.'
         : deck.interceptDifficulty === 'medium' ? 'Standard bogey speed and deliberate missile attacks.'
         : 'Faster, more agile bogeys with quicker, more frequent attacks.' }}</p>
     </section>

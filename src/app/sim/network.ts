@@ -33,8 +33,8 @@ type Message =
   | { t: 'p'; a: string; n: string; s: PeerStatus; af: string; sid: string }
   | { t: 'L'; a: string; sid: string; mode: CampaignMode; bogeys: number; players: string[] }
   | { t: 's'; a: string; sid: string; n: string; af: string; p: Triple; v: Triple; h: number }
-  | { t: 'b'; a: string; sid: string; l: [number, number, number, number, number, number, number, number][] }
-  | { t: 'f'; a: string; sid: string; at: string; p: Triple; v: Triple; d: number }
+  | { t: 'b'; a: string; sid: string; l: [number, number, number, number, number, number, number, number][]; motion?: [number, number, number][] }
+  | { t: 'f'; a: string; sid: string; at: string; p: Triple; v: Triple; d: number; r?: Triple }
   | { t: 'd'; a: string; sid: string; at?: string; target?: number; amt: number; m: boolean }
   | { t: 'k'; a: string; sid: string; to: string; m: boolean }
   | { t: 'x'; a: string; sid: string; by: string; m: boolean }
@@ -69,7 +69,7 @@ export class NetworkCampaign {
   readonly peers = new Map<string, PeerInfo>();
   session: CampaignSession | null = null;
   status: PeerStatus = 'briefing';
-  airframe = 'fa27';
+  airframe = 'f16';
   onLaunch: ((session: CampaignSession) => void) | null = null;
   private now = 0;
   private sentPresence = -Infinity;
@@ -158,7 +158,8 @@ export class NetworkCampaign {
     this.updateAuthority(aircraft, combat);
     for (const event of combat.events) {
       if (event.type === 'fire') {
-        this.send({ t: 'f', a: this.self.addr, sid: session.id, at: event.at, p: triple(event.position), v: triple(event.velocity), d: event.damage });
+        this.send({ t: 'f', a: this.self.addr, sid: session.id, at: event.at, p: triple(event.position), v: triple(event.velocity), d: event.damage,
+          ...(event.release ? { r: [event.release.x, event.release.y, event.release.z] satisfies Triple } : {}) });
       } else {
         const peer = combat.bogeys.find(bogey => bogey.id === event.target)?.peer;
         this.send({ t: 'd', a: this.self.addr, sid: session.id, ...(peer ? { at: peer } : { target: event.target }), amt: event.amount, m: event.missile });
@@ -172,7 +173,9 @@ export class NetworkCampaign {
       if (this.authority) {
         this.send({ t: 'b', a: this.self.addr, sid: session.id, l: combat.bogeys.filter(bogey => !bogey.peer).map(bogey => [
           bogey.id, ...triple(bogey.position), round(bogey.forward.x * 100) / 100, round(bogey.forward.y * 100) / 100, round(bogey.forward.z * 100) / 100, Math.max(0, bogey.health),
-        ] as [number, number, number, number, number, number, number, number]) });
+        ] as [number, number, number, number, number, number, number, number]),
+        motion: combat.bogeys.filter(bogey => !bogey.peer).map(bogey =>
+          [bogey.id, round(bogey.velocity.length()), bogey.bank ?? 0]) });
       }
     }
     if (aircraft.phase === 'crashed' && !this.downReported) {
@@ -256,11 +259,15 @@ export class NetworkCampaign {
       }
       case 'b':
         if (this.authority) return;
-        for (const [id, x, y, z, fx, fy, fz, health] of message.l) combat.syncBogey(id, new Vector3(x, y, z), new Vector3(fx, fy, fz), health);
+        for (const [id, x, y, z, fx, fy, fz, health] of message.l) {
+          const motion = message.motion?.find(item => item[0] === id);
+          combat.syncBogey(id, new Vector3(x, y, z), new Vector3(fx, fy, fz), health, motion?.[1], motion?.[2]);
+        }
         return;
       case 'f':
         if (message.at === this.self.addr && aircraft.phase !== 'crashed') {
-          combat.incomingMissile(vector(message.p), vector(message.v), message.d, combat.peers.some(peer => peer.peer === message.a) ? message.a : undefined);
+          combat.incomingMissile(vector(message.p), vector(message.v), message.d,
+            combat.peers.some(peer => peer.peer === message.a) ? message.a : undefined, message.r ? vector(message.r).normalize() : undefined);
         }
         return;
       case 'd':
@@ -275,7 +282,7 @@ export class NetworkCampaign {
       case 'x': {
         if (known) known.status = 'down';
         const peer = combat.peers.find(item => item.peer === message.a);
-        if (peer && peer.health > 0) combat.syncPeer(message.a, peer.id, peer.name ?? '', peer.airframe ?? 'fa27', peer.position, peer.velocity, 0);
+        if (peer && peer.health > 0) combat.syncPeer(message.a, peer.id, peer.name ?? '', peer.airframe ?? 'f16', peer.position, peer.velocity, 0);
         const name = this.peerName(message.a);
         if (message.by === this.self.addr) combat.creditKill(message.m, `You shot down ${name}.`);
         else combat.notify(message.by ? `${name} was shot down by ${this.peerName(message.by)}.` : `${name} is down.`, 5);

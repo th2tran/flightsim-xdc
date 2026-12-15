@@ -25,6 +25,50 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
   private lastText = '';
   private lastTextarea?: HTMLTextAreaElement;
   private previousScrollTop = 0;
+  storageError = '';
+
+  constructor() {
+    this.restoreSize();
+    try {
+      const saved = localStorage.getItem('machstrike-log-levels');
+      if (saved === null) return;
+      const levels: unknown = JSON.parse(saved);
+      if (!Array.isArray(levels) || !levels.every(level => DIAGNOSTIC_LEVELS.some(valid => valid === level))) {
+        throw new Error('Invalid saved log levels');
+      }
+      this.visibleLevels.clear();
+      for (const level of DIAGNOSTIC_LEVELS) {
+        if (levels.includes(level)) this.visibleLevels.add(level);
+      }
+    } catch (error: unknown) {
+      console.warn('Unable to restore log levels', error);
+      this.storageError = 'Saved log levels could not be restored in this host.';
+    }
+  }
+
+  private restoreSize(): void {
+    try {
+      const saved = localStorage.getItem('machstrike-log-size');
+      if (saved === null) return;
+      const size = Number(saved);
+      if (!Number.isInteger(size) || size < 20 || size > 85) throw new Error('Invalid saved log panel size');
+      this.size = size;
+    } catch (error: unknown) {
+      console.warn('Unable to restore log panel size', error);
+      this.storageError = 'Saved log panel size could not be restored in this host.';
+    }
+  }
+
+  setSize(size: number): void {
+    this.size = size;
+    try {
+      localStorage.setItem('machstrike-log-size', String(size));
+      this.storageError = '';
+    } catch (error: unknown) {
+      console.warn('Unable to save log panel size', error);
+      this.storageError = 'Log panel size could not be saved in this host.';
+    }
+  }
 
   ngDoCheck(): void {
     const textarea = this.logText?.nativeElement;
@@ -71,6 +115,13 @@ export class DiagnosticsPanelComponent implements DoCheck, AfterViewChecked {
   toggleLevel(level: DiagnosticLevel): void {
     if (this.visibleLevels.has(level)) this.visibleLevels.delete(level);
     else this.visibleLevels.add(level);
+    try {
+      localStorage.setItem('machstrike-log-levels', JSON.stringify([...this.visibleLevels]));
+      this.storageError = '';
+    } catch (error: unknown) {
+      console.warn('Unable to save log levels', error);
+      this.storageError = 'Log levels could not be saved in this host.';
+    }
   }
 
   download(): void {

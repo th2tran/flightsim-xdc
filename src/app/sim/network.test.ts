@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { Aircraft, STEP } from './flight';
 import { Combat } from './combat';
 import { CAMPAIGN_ORIGIN, campaignBogeyCount, CampaignMode, CampaignSession, NetworkCampaign, RealtimeChannel, slotOffset } from './network';
@@ -69,6 +70,27 @@ function launch(world: World, mode: CampaignMode, bogeys = 3, host = world.pilot
 }
 
 describe('network campaign', () => {
+  it('delivers an actual player missile release with its unpowered separation axis', () => {
+    const world = lobby(2);
+    launch(world, 'competitive', 0);
+    const [a, b] = world.pilots;
+    a.combat.selected = a.combat.peers[0].id;
+    a.combat.lock = 1;
+    expect(a.combat.launch(a.plane)).toBe(true);
+    const local = a.combat.projectiles[0];
+    a.net.tick(world.now + 0.01, a.plane, a.combat);
+    b.net.tick(world.now + 0.01, b.plane, b.combat);
+    const remote = b.combat.projectiles.find(projectile => projectile.kind === 'hostile')!;
+    expect(remote).toBeDefined();
+    expect(remote.age).toBe(0);
+    expect(remote.release!.distanceTo(local.release!)).toBeLessThan(0.01);
+    expect(remote.position.distanceTo(local.position)).toBeLessThan(0.1);
+    expect(remote.velocity.distanceTo(local.velocity)).toBeLessThan(0.1);
+    const initial = remote.velocity.clone();
+    b.combat.step(0.1, b.plane);
+    expect(remote.velocity.distanceTo(initial)).toBeLessThan(1e-10);
+    expect(remote.release!.distanceTo(new Vector3(0, 0, -1).applyQuaternion(a.plane.attitude))).toBeLessThan(0.01);
+  });
   it('lists every connected pilot in the lobby', () => {
     const world = lobby(3);
     const list = world.pilots[1].net.peerList();
@@ -104,6 +126,8 @@ describe('network campaign', () => {
     const bogeyA = a.combat.hostiles[0];
     const bogeyB = b.combat.hostiles.find(bogey => bogey.id === bogeyA.id)!;
     expect(bogeyB.position.distanceTo(bogeyA.position)).toBeLessThan(80);
+    expect(bogeyB.bank).toBeCloseTo(bogeyA.bank ?? 0, 1);
+    expect(bogeyB.velocity.length()).toBeCloseTo(bogeyA.velocity.length(), 0);
 
     a.plane.crash('Test');
     world.run(1);

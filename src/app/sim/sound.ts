@@ -1,5 +1,6 @@
 import { Aircraft, clamp } from './flight';
 import { FlightWarning, flightWarning } from './warnings';
+import { AudioDiagnostics } from './audio-diagnostics';
 
 interface AlarmPattern { duration: number; pulse: number; duty: number; low: number; high: number; }
 const ALARMS: Record<FlightWarning, AlarmPattern> = {
@@ -103,15 +104,29 @@ export function missileSamples(sampleRate: number): Float32Array {
   return samples;
 }
 
-export function engineMix(aircraft: Aircraft): { frequency: number; whine: number; roar: number; cutoff: number } {
+const ENGINE_VOICES: Record<string, { pitch: number; whine: number; roar: number; rumble: number; cutoff: number; detune: number }> = {
+  f16: { pitch: 1.12, whine: 1.2, roar: 0.94, rumble: 0.85, cutoff: 1.08, detune: 1 },
+  f14: { pitch: 0.86, whine: 0.85, roar: 1.08, rumble: 1.12, cutoff: 0.86, detune: 9 },
+  f15: { pitch: 0.98, whine: 1.0, roar: 1.04, rumble: 1.04, cutoff: 0.96, detune: 7 },
+  f22: { pitch: 1.04, whine: 0.9, roar: 1.0, rumble: 1.08, cutoff: 0.92, detune: 5 },
+  f18: { pitch: 1.01, whine: 1.05, roar: 1.06, rumble: 0.98, cutoff: 1.0, detune: 8 },
+  f35: { pitch: 1.08, whine: 0.95, roar: 1.1, rumble: 1.13, cutoff: 0.95, detune: 1.5 },
+  yf23: { pitch: 0.92, whine: 0.8, roar: 0.96, rumble: 1.1, cutoff: 0.88, detune: 6 },
+};
+
+export function engineMix(aircraft: Aircraft): { frequency: number; whine: number; roar: number; rumble: number; rush: number; cutoff: number; detune: number } {
   const throttle = aircraft.fuel > 0 ? clamp(aircraft.controls.throttle, 0, 1) : 0;
   const running = aircraft.fuel > 0 && aircraft.phase !== 'crashed';
   const burner = clamp((throttle - 0.88) / 0.12, 0, 1);
+  const voice = ENGINE_VOICES[aircraft.airframe.id] ?? ENGINE_VOICES.f16;
   return {
-    frequency: 85 + throttle * 290,
-    whine: running ? 0.018 + throttle * 0.028 : 0,
-    roar: running ? 0.05 + throttle * 0.14 + burner * 0.18 : 0,
-    cutoff: 450 + throttle * 1800 + burner * 1000,
+    frequency: (85 + throttle * 290) * voice.pitch,
+    whine: running ? (0.018 + throttle * 0.035) * voice.whine : 0,
+    roar: running ? (0.16 + throttle * 0.45 + burner * 0.4) * voice.roar : 0,
+    rumble: running ? (0.25 + throttle * 0.9 + burner * 0.9) * voice.rumble : 0,
+    rush: running ? clamp(aircraft.airspeed / 300, 0, 1) * (0.08 + throttle * 0.14) : 0,
+    cutoff: (650 + throttle * 1500 + burner * 900) * voice.cutoff,
+    detune: voice.detune,
   };
 }
 
@@ -124,6 +139,10 @@ export class FlightSound {
   private whine?: GainNode;
   private roar?: GainNode;
   private filter?: BiquadFilterNode;
+  private rumble?: GainNode;
+  private rumbleFilter?: BiquadFilterNode;
+  private rush?: GainNode;
+  private rushFilter?: BiquadFilterNode;
   private turbines: OscillatorNode[] = [];
   private noise?: AudioBufferSourceNode;
   private alarm?: AudioBufferSourceNode;
@@ -141,19 +160,46 @@ export class FlightSound {
   private changing = false;
   private failed = false;
   private disposed = false;
+  private audioDiagnostics?: AudioDiagnostics;
+  private limiter?: DynamicsCompressorNode;
 
   constructor(private readonly onError: (error: unknown) => void) {}
+
+  diagnosticSnapshot(): object {
+    return { enabled: this.enabled, volume: this.volume, desired: this.desired, radioOnly: this.radioOnly,
+      state: this.context?.state ?? 'not-created', time: this.context?.currentTime,
+      masterGain: this.master?.gain.value, engineGain: this.engine?.gain.value,
+      warning: this.warning, crash: !!this.crash, changing: this.changing,
+      failed: this.failed, disposed: this.disposed };
+  }
+
+  verboseSnapshot(): object {
+    return { ...this.diagnosticSnapshot(), signal: this.audioDiagnostics?.snapshot(),
+      compressorReduction: this.limiter?.reduction, turbineCount: this.turbines.length,
+      turbineFrequencies: this.turbines.map(turbine => turbine.frequency.value),
+      whineGain: this.whine?.gain.value, roarGain: this.roar?.gain.value,
+      rumbleGain: this.rumble?.gain.value, rushGain: this.rush?.gain.value,
+      noiseReady: !!this.noise?.buffer, weaponSources: this.weaponSources.size };
+  }
 
   activate(): void {
     if (this.context || !this.enabled || this.failed || this.disposed) return;
     try {
       const context = this.context = new AudioContext();
+      context.onstatechange = () => {
+        if ((this.desired || this.radioOnly || !!this.crash) && context.state !== 'running' && !this.changing && !this.disposed) {
+          console.warn('[audio effects] unexpected context state', this.diagnosticSnapshot());
+        } else console.info('[audio effects] context state', this.diagnosticSnapshot());
+      };
+      console.info('[audio effects] created', this.diagnosticSnapshot());
       this.master = context.createGain();
       this.master.gain.value = this.volume;
       const limiter = context.createDynamicsCompressor();
+      this.limiter = limiter;
       limiter.threshold.value = -12;
       limiter.ratio.value = 6;
       this.master.connect(limiter).connect(context.destination);
+      this.audioDiagnostics = new AudioDiagnostics(context, limiter);
       this.engine = context.createGain();
       this.engine.gain.value = 0;
       this.engine.connect(this.master);
@@ -175,6 +221,20 @@ export class FlightSound {
       this.filter.type = 'lowpass';
       this.filter.Q.value = 0.6;
       this.filter.connect(this.roar).connect(this.engine);
+      this.rumble = context.createGain();
+      this.rumble.gain.value = 0;
+      this.rumbleFilter = context.createBiquadFilter();
+      this.rumbleFilter.type = 'lowpass';
+      this.rumbleFilter.frequency.value = 180;
+      this.rumbleFilter.Q.value = 0.8;
+      this.rumbleFilter.connect(this.rumble).connect(this.engine);
+      this.rush = context.createGain();
+      this.rush.gain.value = 0;
+      this.rushFilter = context.createBiquadFilter();
+      this.rushFilter.type = 'highpass';
+      this.rushFilter.frequency.value = 1400;
+      this.rushFilter.Q.value = 0.7;
+      this.rushFilter.connect(this.rush).connect(this.engine);
       const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
       const data = buffer.getChannelData(0);
       let seed = 41;
@@ -186,11 +246,17 @@ export class FlightSound {
       this.noise.buffer = buffer;
       this.noise.loop = true;
       this.noise.connect(this.filter);
+      this.noise.connect(this.rumbleFilter);
+      this.noise.connect(this.rushFilter);
       this.noise.start();
       this.alarmGain = context.createGain();
       this.alarmGain.gain.value = 0;
       this.alarmGain.connect(this.master);
-      void context.resume().then(() => this.reconcile()).catch(error => this.fail(error));
+      console.info('[audio effects] gesture resume requested');
+      void context.resume().then(() => {
+        console.info('[audio effects] gesture resume resolved', this.diagnosticSnapshot());
+        this.reconcile();
+      }).catch(error => this.fail(error));
     } catch (error: unknown) { this.fail(error); }
   }
 
@@ -200,6 +266,7 @@ export class FlightSound {
     if (desired === this.desired && radioOnly === this.radioOnly) return;
     this.desired = desired;
     this.radioOnly = radioOnly;
+    console.info('[audio effects] playback intent', { playing, ...this.diagnosticSnapshot() });
     if (!desired) {
       this.changeWarning(null);
       this.stopWeapons();
@@ -299,11 +366,16 @@ export class FlightSound {
     this.changeWarning(warning);
     const mix = engineMix(aircraft);
     const time = this.context.currentTime;
-    this.engine!.gain.setTargetAtTime(warning ? 0.45 : 1, time, 0.1);
+    this.engine!.gain.setTargetAtTime(warning ? 0.18 : 1, time, 0.1);
     this.whine!.gain.setTargetAtTime(mix.whine, time, 0.25);
     this.roar!.gain.setTargetAtTime(mix.roar, time, 0.25);
+    this.rumble!.gain.setTargetAtTime(mix.rumble, time, 0.25);
+    this.rush!.gain.setTargetAtTime(mix.rush, time, 0.25);
     this.filter!.frequency.setTargetAtTime(mix.cutoff, time, 0.3);
-    for (const turbine of this.turbines) turbine.frequency.setTargetAtTime(mix.frequency, time, 0.4);
+    this.turbines.forEach((turbine, index) => {
+      turbine.frequency.setTargetAtTime(mix.frequency, time, 0.4);
+      turbine.detune.setTargetAtTime(index === 0 ? -mix.detune : mix.detune, time, 0.4);
+    });
   }
 
   setVolume(volume: number): void {
@@ -344,14 +416,17 @@ export class FlightSound {
     const play = this.desired || this.radioOnly || !!this.crash;
     if ((context.state === 'running') === play) return;
     this.changing = true;
+    console.info('[audio effects] context operation requested', { operation: play ? 'resume' : 'suspend', ...this.diagnosticSnapshot() });
     void (play ? context.resume() : context.suspend()).then(() => {
       this.changing = false;
+      console.info('[audio effects] context operation resolved', this.diagnosticSnapshot());
       if ((this.desired || this.radioOnly || !!this.crash) !== play) this.reconcile();
     }).catch(error => { this.changing = false; this.fail(error); });
   }
 
   private fail(error: unknown): void {
     if (this.failed || this.disposed) return;
+    console.error('[audio effects] failure', error, this.diagnosticSnapshot());
     this.failed = true;
     this.enabled = false;
     this.onError(error);
@@ -361,13 +436,15 @@ export class FlightSound {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.audioDiagnostics?.dispose();
     this.stopWeapons();
     this.stopCrash();
     for (const source of [...this.turbines, this.noise, this.alarm]) {
       source?.stop();
       source?.disconnect();
     }
-    for (const node of [this.master, this.engine, this.whine, this.roar, this.filter, this.alarmGain]) node?.disconnect();
+    for (const node of [this.master, this.engine, this.whine, this.roar, this.filter,
+      this.rumble, this.rumbleFilter, this.rush, this.rushFilter, this.alarmGain]) node?.disconnect();
     this.alarms.clear();
     this.crashBuffer = undefined;
     this.gunBuffer = undefined;

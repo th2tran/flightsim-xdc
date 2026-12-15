@@ -1,6 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Loadout } from './airframes';
 import { Aircraft, clamp, Scenario, terrainHeight } from './flight';
+import { missileStations } from './weapon-stations';
+import { enemyAttitude, flyEnemy } from './enemy-flight';
 
 export interface Bogey {
   id: number;
@@ -14,6 +16,9 @@ export interface Bogey {
   peer?: string;
   name?: string;
   airframe?: string;
+  bank?: number;
+  throttle?: number;
+  breakTime?: number;
 }
 export interface Projectile {
   id: number;
@@ -26,6 +31,9 @@ export interface Projectile {
   damage?: number;
   /** Peer address that launched a hostile missile at the local player. */
   owner?: string;
+  age?: number;
+  /** Aircraft-forward axis during the short unpowered separation phase. */
+  release?: Vector3;
 }
 export interface Explosion {
   id: number;
@@ -53,14 +61,14 @@ export interface CombatNetwork {
 }
 export type CombatEvent =
   | { type: 'damage'; target: number; amount: number; missile: boolean }
-  | { type: 'fire'; at: string; position: Vector3; velocity: Vector3; damage: number };
+  | { type: 'fire'; at: string; position: Vector3; velocity: Vector3; damage: number; release?: Vector3 };
 export interface CampaignSetup { bogeys: number; origin: Vector3; network: CombatNetwork }
 export type InterceptDifficulty = 'easy' | 'medium' | 'hard';
 
 const INTERCEPT_DIFFICULTIES: Record<InterceptDifficulty, {
   speed: number; turnRate: number; initialCooldown: number; cooldownSpacing: number; attackCooldown: number;
 }> = {
-  easy: { speed: 45, turnRate: 0.08, initialCooldown: 60, cooldownSpacing: 15, attackCooldown: 60 },
+  easy: { speed: 140, turnRate: 0.08, initialCooldown: 60, cooldownSpacing: 15, attackCooldown: 60 },
   medium: { speed: 145, turnRate: 0.45, initialCooldown: 12, cooldownSpacing: 5, attackCooldown: 28 },
   hard: { speed: 190, turnRate: 0.75, initialCooldown: 5, cooldownSpacing: 2, attackCooldown: 14 },
 };
@@ -73,6 +81,15 @@ const AIRFRAME_RADII = new Vector3(6, 1.5, 10);
 const MISSILE_BLAST_DURATION = 2.2;
 const DRONE_SPEED = 110;
 const TRAINING_MISSILE_DAMAGE = 15;
+export const MISSILE_SEPARATION_TIME = 0.45;
+export const MISSILE_THRUST_RAMP_TIME = 1.2;
+
+function missileSpeedGain(age: number): number {
+  const poweredAge = Math.max(0, age - MISSILE_SEPARATION_TIME);
+  const rampAge = Math.min(poweredAge, MISSILE_THRUST_RAMP_TIME);
+  return 120 * (rampAge * rampAge / (2 * MISSILE_THRUST_RAMP_TIME)
+    + Math.max(0, poweredAge - MISSILE_THRUST_RAMP_TIME));
+}
 
 export function segmentClosestPoint(point: Vector3, start: Vector3, end: Vector3): Vector3 {
   const direction = end.clone().sub(start);
@@ -155,7 +172,7 @@ export class Combat {
       const settings = INTERCEPT_DIFFICULTIES[this.interceptDifficulty];
       this.bogeys.push({
         id: this.nextId++, position, forward,
-        velocity: forward.clone().multiplyScalar(scenario === 'intercept' ? settings.speed : 145),
+        velocity: forward.clone().multiplyScalar(this.bogeySpeed),
         health: 100, cooldown: scenario === 'intercept' ? settings.initialCooldown + i * settings.cooldownSpacing : 12 + i * 5,
       });
     }
@@ -194,13 +211,16 @@ export class Combat {
     if (aircraft.phase === 'crashed' || this.missileCooldown > 0) return false;
     if (!this.missiles) { this.notify('Missiles depleted'); return false; }
     if (!this.target || this.lock < 1) { this.notify('No lock. Hold target inside acquisition circle.'); return false; }
+    const station = missileStations(aircraft.airframe, this.loadout.missiles)[this.loadout.missiles - this.missiles];
     this.missiles--;
     this.missileCooldown = 0.8;
-    const position = aircraft.position.clone().addScaledVector(aircraft.forward, 12);
-    const velocity = aircraft.velocity.clone().addScaledVector(aircraft.forward, 180);
-    this.spawn('missile', position, velocity, 18, this.selected);
+    const position = station.clone()
+      .applyQuaternion(aircraft.attitude).add(aircraft.position);
+    const velocity = new Vector3(0, -1.2, -3).applyQuaternion(aircraft.attitude).add(aircraft.velocity);
+    const release = aircraft.forward.clone();
+    this.spawn('missile', position, velocity, 18, this.selected, undefined, undefined, release);
     // The target player's client flies its own copy so it can be decoyed and score the hit.
-    if (this.target?.peer) this.events.push({ type: 'fire', at: this.target.peer, position: position.clone(), velocity: velocity.clone(), damage: PVP_MISSILE_DAMAGE });
+    if (this.target?.peer) this.events.push({ type: 'fire', at: this.target.peer, position: position.clone(), velocity: velocity.clone(), damage: PVP_MISSILE_DAMAGE, release });
     this.notify('Fox two. Missile away.');
     return true;
   }
@@ -250,8 +270,8 @@ export class Combat {
   }
 
   /** A missile fired at the local player by another client (a player or the bogey authority). */
-  incomingMissile(position: Vector3, velocity: Vector3, damage: number, owner?: string): void {
-    this.spawn('hostile', position.clone(), velocity.clone(), 15, 0, damage, owner);
+  incomingMissile(position: Vector3, velocity: Vector3, damage: number, owner?: string, release?: Vector3): void {
+    this.spawn('hostile', position.clone(), velocity.clone(), 15, 0, damage, owner, release?.clone());
     this.notify('Missile warning! Deploy flares and maneuver.', 4);
   }
 
@@ -284,7 +304,7 @@ export class Combat {
   }
 
   /** Mirrors a computer bogey simulated by the authority client. */
-  syncBogey(id: number, position: Vector3, forward: Vector3, health: number): void {
+  syncBogey(id: number, position: Vector3, forward: Vector3, health: number, speed = this.bogeySpeed, bank = 0): void {
     let bogey = this.bogeys.find(b => b.id === id && !b.peer);
     if (!bogey) {
       bogey = { id, position: position.clone(), forward: forward.clone().normalize(), velocity: new Vector3(), health, cooldown: 14 };
@@ -293,7 +313,8 @@ export class Combat {
     const destroyed = bogey.health > 0 && health <= 0;
     bogey.position.copy(position);
     if (forward.lengthSq() > 0.001) bogey.forward.copy(forward).normalize();
-    bogey.velocity.copy(bogey.forward).multiplyScalar(this.bogeySpeed);
+    bogey.velocity.copy(bogey.forward).multiplyScalar(speed);
+    bogey.bank = bank;
     bogey.health = health;
     if (destroyed) this.destroyed(bogey);
   }
@@ -330,8 +351,8 @@ export class Combat {
     if (this.selected === bogey.id) this.cycleTarget();
   }
 
-  private spawn(kind: Projectile['kind'], position: Vector3, velocity: Vector3, life: number, target: number, damage?: number, owner?: string): void {
-    this.projectiles.push({ id: this.nextId++, kind, position, velocity, life, target, decoyed: false, damage, owner });
+  private spawn(kind: Projectile['kind'], position: Vector3, velocity: Vector3, life: number, target: number, damage?: number, owner?: string, release?: Vector3): void {
+    this.projectiles.push({ id: this.nextId++, kind, position, velocity, life, target, decoyed: false, damage, owner, age: 0, release });
   }
 
   private hit(bogey: Bogey, damage: number, missileImpact = false, credit = true): boolean {
@@ -439,21 +460,16 @@ export class Combat {
           quarryPosition = peer.position;
         }
       }
+      const turnRate = this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].turnRate : 0.45;
+      flyEnemy(bogey, quarryPosition, quarry?.velocity ?? aircraft.velocity, this.bogeySpeed, turnRate, dt);
+      if (bogey.position.y <= terrainHeight(bogey.position.x, bogey.position.z)) {
+        bogey.health = 0;
+        this.destroyed(bogey);
+        continue;
+      }
       const toPlayer = quarryPosition.clone().sub(bogey.position);
       const range = toPlayer.length();
-      const pursuit = toPlayer.normalize();
-      if (range < 550) {
-        pursuit.set(Math.cos(this.time * 0.17 + bogey.id), 0.10 * Math.sin(this.time * 0.4), Math.sin(this.time * 0.17 + bogey.id));
-      } else {
-        pursuit.x += Math.sin(this.time * 0.22 + bogey.id) * 0.30;
-        pursuit.y += clamp((1200 - bogey.position.y) / 3000, -0.2, 0.2);
-      }
-      const turnRate = this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].turnRate : 0.45;
-      bogey.forward.lerp(pursuit.normalize(), dt * turnRate).normalize();
-      bogey.velocity.copy(bogey.forward).multiplyScalar(this.bogeySpeed);
-      bogey.position.addScaledVector(bogey.velocity, dt);
-      const floor = terrainHeight(bogey.position.x, bogey.position.z) + 200;
-      if (bogey.position.y < floor) { bogey.position.y = floor; bogey.forward.y = Math.abs(bogey.forward.y) + 0.2; bogey.forward.normalize(); }
+      toPlayer.normalize();
       bogey.cooldown -= dt;
       if (bogey.cooldown <= 0 && range < 4500 && range > 500 && bogey.forward.dot(toPlayer) > 0.65) {
         bogey.cooldown = this.scenario === 'intercept' ? INTERCEPT_DIFFICULTIES[this.interceptDifficulty].attackCooldown
@@ -467,10 +483,13 @@ export class Combat {
       }
     }
     for (const projectile of this.projectiles) {
+      const age = projectile.age ?? 0;
+      projectile.age = age + dt;
       projectile.life -= dt;
       if (projectile.life <= 0) continue;
       const start = projectile.position.clone();
-      if (projectile.kind === 'missile' || projectile.kind === 'hostile') {
+      const poweredDt = projectile.release ? Math.max(0, projectile.age - Math.max(age, MISSILE_SEPARATION_TIME)) : dt;
+      if ((projectile.kind === 'missile' || projectile.kind === 'hostile') && poweredDt > 0) {
         let destination: Vector3 | undefined = projectile.kind === 'hostile'
           ? aircraft.position : this.bogeys.find(b => b.id === projectile.target && b.health > 0)?.position;
         if (projectile.kind === 'hostile') {
@@ -484,13 +503,14 @@ export class Combat {
           }
           else if (projectile.decoyed) destination = undefined;
         }
-        const speed = Math.min(720, projectile.velocity.length() + dt * 120);
+        const speedGain = projectile.release ? missileSpeedGain(projectile.age) - missileSpeedGain(age) : dt * 120;
+        const speed = Math.min(720, projectile.velocity.length() + speedGain);
         if (destination) {
           const desired = destination.clone().sub(projectile.position).normalize();
           const direction = projectile.velocity.clone().normalize();
           const angle = Math.acos(clamp(direction.dot(desired), -1, 1));
           // A finite turn rate allows an outmaneuvered missile to miss.
-          const turn = Math.min(1, dt * 1.1 / Math.max(angle, 0.001));
+          const turn = Math.min(1, poweredDt * 1.1 / Math.max(angle, 0.001));
           projectile.velocity.copy(direction.lerp(desired, turn).normalize()).multiplyScalar(speed);
         } else projectile.velocity.setLength(speed);
       }
@@ -530,8 +550,7 @@ export class Combat {
               break;
             }
             if (projectile.kind === 'missile') {
-              const direction = new Vector3(0, 0, -1);
-              const attitude = new Quaternion().setFromUnitVectors(direction, bogey.forward);
+              const attitude = enemyAttitude(bogey);
               const impactPosition = segmentClosestPoint(bogey.position, start, projectile.position);
               this.missileStrike(bogey.id, bogey.position, attitude, impactPosition, projectile.velocity, bogey.velocity);
             }

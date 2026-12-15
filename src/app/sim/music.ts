@@ -1,3 +1,5 @@
+import { AudioDiagnostics } from './audio-diagnostics';
+
 const SAMPLE_RATE = 22050;
 const BARS = 16;
 const frequency = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
@@ -226,19 +228,42 @@ export class FlightMusic {
   private failed = false;
   private disposed = false;
   private renderRequest = 0;
+  private audioDiagnostics?: AudioDiagnostics;
   cue: MusicCueId = 'northstar';
 
   constructor(private readonly onError: (error: unknown) => void) {}
+
+  diagnosticSnapshot(): object {
+    return { enabled: this.enabled, volume: this.volume, desired: this.desired,
+      state: this.context?.state ?? 'not-created', time: this.context?.currentTime,
+      gain: this.gain?.gain.value, sourceReady: !!this.source, cue: this.cue,
+      changing: this.changing, failed: this.failed, disposed: this.disposed };
+  }
+
+  verboseSnapshot(): object {
+    return { ...this.diagnosticSnapshot(), signal: this.audioDiagnostics?.snapshot(),
+      bufferDuration: this.source?.buffer?.duration, bufferChannels: this.source?.buffer?.numberOfChannels,
+      bufferSampleRate: this.source?.buffer?.sampleRate, loop: this.source?.loop };
+  }
 
   activate(): void {
     if (this.context || !this.enabled || this.failed || this.disposed) return;
     try {
       this.context = new AudioContext();
+      this.context.onstatechange = () => {
+        if (this.desired && this.context?.state !== 'running' && !this.changing && !this.disposed) {
+          console.warn('[audio music] unexpected context state', this.diagnosticSnapshot());
+        } else console.info('[audio music] context state', this.diagnosticSnapshot());
+      };
+      console.info('[audio music] created', this.diagnosticSnapshot());
       this.gain = this.context.createGain();
       this.gain.gain.value = 0;
       this.gain.connect(this.context.destination);
+      this.audioDiagnostics = new AudioDiagnostics(this.context, this.gain);
       // Resume synchronously from the launch/unmute gesture, before rendering awaits.
-      void this.context.resume().catch(error => this.fail(error));
+      console.info('[audio music] gesture resume requested');
+      void this.context.resume().then(() => console.info('[audio music] gesture resume resolved', this.diagnosticSnapshot()))
+        .catch(error => this.fail(error));
       this.renderCue();
     } catch (error: unknown) { this.fail(error); }
   }
@@ -253,6 +278,7 @@ export class FlightMusic {
     const desired = playing && this.enabled && !this.failed;
     if (desired === this.desired) return;
     this.desired = desired;
+    console.info('[audio music] playback intent', { playing, ...this.diagnosticSnapshot() });
     this.applyVolume();
     this.reconcile();
   }
@@ -281,6 +307,7 @@ export class FlightMusic {
       this.source.loop = true;
       this.source.connect(this.gain);
       this.source.start();
+      console.info('[audio music] score ready', this.diagnosticSnapshot());
       this.applyVolume();
       this.reconcile();
     }).catch(error => {
@@ -294,14 +321,17 @@ export class FlightMusic {
     const play = this.desired;
     if ((context.state === 'running') === play) return;
     this.changing = true;
+    console.info('[audio music] context operation requested', { operation: play ? 'resume' : 'suspend', ...this.diagnosticSnapshot() });
     void (play ? context.resume() : context.suspend()).then(() => {
       this.changing = false;
+      console.info('[audio music] context operation resolved', this.diagnosticSnapshot());
       if (this.desired !== play) this.reconcile();
     }).catch(error => { this.changing = false; this.fail(error); });
   }
 
   private fail(error: unknown): void {
     if (this.disposed || this.failed) return;
+    console.error('[audio music] failure', error, this.diagnosticSnapshot());
     this.failed = true;
     this.enabled = false;
     this.onError(error);
@@ -309,11 +339,13 @@ export class FlightMusic {
   }
 
   dispose(): void {
+    console.info('[audio music] disposing', this.diagnosticSnapshot());
     this.disposed = true;
     this.renderRequest++;
     this.source?.stop();
     this.source?.disconnect();
     this.gain?.disconnect();
+    this.audioDiagnostics?.dispose();
     if (this.context && this.context.state !== 'closed') {
       void this.context.close().catch(error => console.warn('Unable to close music audio context', error));
     }
